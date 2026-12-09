@@ -1,0 +1,56 @@
+# Rust JackPro 🗡️
+
+Game petualangan 2D **full Rust** (tanpa aset eksternal — semua grafis digambar secara prosedural dengan [macroquad](https://macroquad.rs)), dengan update **fixed timestep 60 FPS**.
+
+![Build](https://github.com/kerenpandi71-collab/Rust-jackpro/actions/workflows/build.yml/badge.svg)
+
+## Cara Main
+
+Kamu adalah kesatria biru di sebuah pulau misterius. **Kumpulkan 12 permata** cyan sambil mengalahkan slime hijau (dan slime merah bermahkota yang lebih kuat). Setiap 9 detik gelombang musuh baru muncul — makin lama makin banyak!
+
+- Setiap permata yang diambil: **+50 skor** dan memulihkan 1 HP
+- Setiap musuh dikalahkan: **+10 skor**
+- HP habis = game over, semua permata terkumpul = menang
+
+## Kontrol
+
+| Tombol | Aksi |
+|---|---|
+| `WASD` / Panah | Bergerak |
+| `SPASI` / `J` | Serang (ayunan pedang) |
+| `SHIFT` / `E` | Dash (cepat + kebal sesaat) |
+| `R` | Restart |
+| `ESC` | Kembali ke menu |
+
+## Fitur
+
+- ✅ Full Rust (macroquad), nol aset eksternal — binary hasil build hanya ~1.1 MB
+- ✅ **Fixed timestep 60 FPS** — logika game selalu deterministik di setiap frame
+- ✅ Peta dunia ter-prosedural (rumput, pohon, batu, air yang beranimasi) dengan seed acak tiap main
+- ✅ AI musuh: mengejar pemain, wander saat jauh, knockback saat dipukul
+- ✅ Sistem combat: ayunan pedang dengan arc, dash, invulnerability frames
+- ✅ Partikel, screen shake, HUD (hati HP, skor, cooldown dash, minimap real-time), counter FPS
+
+## Menjalankan
+
+Butuh [Rust](https://rustup.rs) terinstall:
+
+```bash
+cargo run --release
+```
+
+## Build GitHub Actions
+
+Repo ini punya workflow CI (`.github/workflows/build.yml`) yang otomatis melakukan `cargo check` + `cargo build --release` di **Linux, Windows, dan macOS** pada setiap push/PR, lalu mengunggah binary sebagai artifact. Binary bisa diunduh dari tab **Actions → Build → Artifacts**.
+
+## Struktur Kode
+
+```
+src/
+├── main.rs    # Entry point, game loop fixed timestep 60 FPS, state machine, title screen
+├── game.rs    # Logika inti: skor, gelombang musuh, permata, partikel, kamera + screen shake
+├── player.rs  # Kesatria: gerak, dash, serangan pedang, rendering prosedural
+├── enemy.rs   # Slime (normal & elite): AI kejar/wander, knockback, HP
+├── world.rs   # Peta tile 48x32 ter-prosedural + collision detection
+└── hud.rs     # HUD: hati, skor, minimap, layar menang/kalah
+```

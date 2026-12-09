@@ -69,6 +69,9 @@ jobs:
       - name: Resolve Android NDK path
         run: echo "ANDROID_NDK_ROOT=$(ls -d $ANDROID_HOME/ndk/* | head -n 1)" >> $GITHUB_ENV
 
+      - name: Install Android platform 33
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-33" > /dev/null
+
       - name: Install cargo-apk
         run: cargo install --locked cargo-apk
 

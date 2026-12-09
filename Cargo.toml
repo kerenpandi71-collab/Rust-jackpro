@@ -20,3 +20,6 @@ label = "Rust JackPro"
 fullscreen = true
 min_sdk_version = 24
 build_targets = ["aarch64-linux-android"]
+
+[package.metadata.android.activity_attributes]
+"android:exported" = "true"

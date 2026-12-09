@@ -75,7 +75,7 @@ cargo apk run    # install + jalankan di HP yang terhubung via adb
 
 ## Build GitHub Actions
 
-Repo ini punya workflow CI (`.github/workflows/build.yml`) yang otomatis melakukan `cargo check` + `cargo build --release` di **Linux, Windows, macOS**, plus **APK Android (arm64)** pada setiap push/PR, lalu mengunggah semuanya sebagai artifact. Binary bisa diunduh dari tab **Actions → Build → Artifacts**.
+Repo ini punya workflow CI (`.github/workflows/build.yml`) yang otomatis melakukan **APK Android (arm64)** pada setiap push/PR, lalu mengunggahnya sebagai artifact. APK bisa diunduh dari tab **Actions → Build Android → Artifacts**.
 
 ## Struktur Kode
 

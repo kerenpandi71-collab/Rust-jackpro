@@ -1,12 +1,15 @@
 use macroquad::prelude::*;
 
+use crate::weapons::WEAPONS;
 use crate::world::World;
 
 pub struct Player {
     pub pos: Vec2,
     pub facing: f32,
     pub hp: f32,
-    pub ammo: i32,
+    pub armor: f32,
+    pub ammo: [i32; 4],
+    pub weapon: usize,
     pub money: i32,
     pub in_car: Option<usize>,
     pub anim: f32,
@@ -21,7 +24,9 @@ impl Player {
             pos,
             facing: 0.0,
             hp: 100.0,
-            ammo: 60,
+            armor: 0.0,
+            ammo: [60, 0, 0, 0],
+            weapon: 0,
             money: 0,
             in_car: None,
             anim: 0.0,
@@ -77,7 +82,12 @@ impl Player {
         );
         draw_circle(self.pos.x + bob * 0.15, self.pos.y + bob * 0.1, 5.5, color_u8!(235, 195, 160, 255));
         let g0 = self.pos + vec2(self.facing.cos(), self.facing.sin()) * 8.0;
-        let g1 = self.pos + vec2(self.facing.cos(), self.facing.sin()) * 19.0;
+        let glen = match WEAPONS[self.weapon].name {
+            "Rifle" => 24.0,
+            "Shotgun" | "SMG" => 21.0,
+            _ => 19.0,
+        };
+        let g1 = self.pos + vec2(self.facing.cos(), self.facing.sin()) * glen;
         draw_line(g0.x, g0.y, g1.x, g1.y, 3.0, color_u8!(45, 45, 50, 255));
     }
 }

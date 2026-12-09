@@ -44,6 +44,16 @@ pub fn action_btn_center(w: f32, h: f32) -> Vec2 {
 
 pub const ACTION_BTN_R: f32 = 42.0;
 
+pub fn weapon_btn_center(w: f32, h: f32) -> Vec2 {
+    vec2(w - 80.0, h - 200.0)
+}
+
+pub const WEAPON_BTN_R: f32 = 36.0;
+
 pub fn pause_btn_rect(w: f32, _h: f32) -> Rect {
     Rect::new(w - 52.0, 10.0, 42.0, 42.0)
+}
+
+pub fn shop_row_rect(w: f32, h: f32, i: usize) -> Rect {
+    Rect::new(w * 0.5 - 130.0, h * 0.30 + i as f32 * 38.0, 260.0, 34.0)
 }

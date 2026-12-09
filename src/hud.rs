@@ -1,7 +1,8 @@
 use macroquad::prelude::*;
 
-use crate::game::{Game, MissionState};
+use crate::game::{Game, MissionState, ShopKind};
 use crate::input;
+use crate::weapons::WEAPONS;
 use crate::world::{BLOCK, TILE, WORLD_W};
 
 fn star(x: f32, y: f32, r: f32, filled: bool) {
@@ -38,11 +39,17 @@ pub fn draw(game: &Game, best: i32) {
         color_u8!(220, 60, 50, 255)
     };
     draw_rectangle(14.0, 16.0, 180.0 * hp_pct, 14.0, hp_col);
-    draw_text(&format!("Pistol x{}", game.player.ammo), 14.0, 50.0, 22.0, WHITE);
+    let ar_pct = (game.player.armor / 100.0).clamp(0.0, 1.0);
+    if ar_pct > 0.0 {
+        draw_rectangle(14.0, 32.0, 180.0, 10.0, Color::new(0.1, 0.1, 0.1, 0.8));
+        draw_rectangle(14.0, 32.0, 180.0 * ar_pct, 10.0, color_u8!(70, 140, 230, 255));
+    }
+    let wd = &WEAPONS[game.player.weapon];
+    draw_text(&format!("{} x{}", wd.name, game.player.ammo[game.player.weapon]), 14.0, 62.0, 22.0, color_u8!(255, 210, 120, 255));
     draw_text(
         &format!("Rekor ${}", best),
         14.0,
-        70.0,
+        82.0,
         18.0,
         color_u8!(200, 200, 210, 255),
     );
@@ -66,20 +73,76 @@ pub fn draw(game: &Game, best: i32) {
             if game.mission.timer > 0.0 {
                 format!("Misi berikutnya dalam {:.0}s", game.mission.timer)
             } else {
-                "Misi kurir: tunggu paket...".to_string()
+                "Misi: tunggu...".to_string()
             }
         }
-        MissionState::Go => {
+        MissionState::CourierGo => {
             let d = ((game.mission.pos - game.player.pos).length() / 10.0) as i32;
-            format!("MISI: Ambil paket ({}m)", d)
+            format!("KURIR: Ambil paket ({}m)", d)
         }
-        MissionState::Return => {
+        MissionState::CourierReturn => {
             let d = ((game.mission.pos - game.player.pos).length() / 10.0) as i32;
-            format!("MISI: Antar paket ({}m)  +${}", d, game.mission.reward)
+            format!("KURIR: Antar paket ({}m)  +${}", d, game.mission.reward)
+        }
+        MissionState::TaxiGo => {
+            let d = ((game.mission.pos - game.player.pos).length() / 10.0) as i32;
+            format!("TAXI: Jemput penumpang ({}m) - butuh mobil", d)
+        }
+        MissionState::TaxiDrop => {
+            let d = ((game.mission.pos - game.player.pos).length() / 10.0) as i32;
+            format!("TAXI: Antar penumpang ({}m)  +${}", d, game.mission.reward)
+        }
+        MissionState::Hitman => {
+            let d = ((game.mission.pos - game.player.pos).length() / 10.0) as i32;
+            format!("HITMAN: Habisi target merah ({}m)  +$800", d)
+        }
+        MissionState::Rampage => {
+            format!(
+                "RAMPAGE: {}/{} - {:.0}s lagi  +$1000",
+                game.mission.kills, game.mission.need, game.mission.timer
+            )
         }
     };
     let tw = measure_text(&mission_text, None, 20, 1.0).width;
     draw_text(&mission_text, w * 0.5 - tw * 0.5, 62.0, 20.0, color_u8!(255, 220, 120, 255));
+
+    if game.shop_open {
+        draw_rectangle(
+            input::shop_row_rect(w, h, 0).x - 8.0,
+            input::shop_row_rect(w, h, 0).y - 8.0,
+            276.0,
+            6.0 * 38.0 + 8.0,
+            Color::new(0.0, 0.0, 0.0, 0.6),
+        );
+        for (i, wd) in WEAPONS.iter().enumerate() {
+            let r = input::shop_row_rect(w, h, i);
+            let afford = game.player.money >= wd.price;
+            let c = if afford { color_u8!(120, 230, 120, 255) } else { color_u8!(150, 90, 90, 255) };
+            draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.15, 0.15, 0.2, 0.9));
+            draw_rectangle_lines(r.x, r.y, r.w, r.h, 1.5, Color::new(1.0, 0.8, 0.4, 0.7));
+            draw_text(
+                &format!("{} {}  -  ${}", wd.name, game.player.ammo[i], wd.price),
+                r.x + 8.0,
+                r.y + 22.0,
+                18.0,
+                c,
+            );
+        }
+        for (i, (label, price, ok)) in [
+            ("Armor penuh", crate::weapons::ARMOR_PRICE, game.player.armor < 99.0),
+            ("HP penuh", crate::weapons::HEAL_PRICE, game.player.hp < 99.0),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let r = input::shop_row_rect(w, h, i + 4);
+            let afford = ok && game.player.money >= price;
+            let c = if afford { color_u8!(120, 230, 120, 255) } else { color_u8!(150, 90, 90, 255) };
+            draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.15, 0.15, 0.2, 0.9));
+            draw_rectangle_lines(r.x, r.y, r.w, r.h, 1.5, Color::new(1.0, 0.8, 0.4, 0.7));
+            draw_text(&format!("{}  -  ${}", label, price), r.x + 8.0, r.y + 22.0, 18.0, c);
+        }
+    }
 
     let mm = 150.0;
     let mx = 14.0;
@@ -107,9 +170,19 @@ pub fn draw(game: &Game, best: i32) {
         }
     }
     match game.mission.state {
-        MissionState::Go => draw_circle(mx + game.mission.pos.x * scale, my + game.mission.pos.y * scale, 3.0, color_u8!(255, 220, 40, 255)),
-        MissionState::Return => draw_circle(mx + game.mission.pos.x * scale, my + game.mission.pos.y * scale, 3.0, color_u8!(40, 220, 220, 255)),
+        MissionState::CourierGo | MissionState::TaxiGo => draw_circle(mx + game.mission.pos.x * scale, my + game.mission.pos.y * scale, 3.0, color_u8!(255, 220, 40, 255)),
+        MissionState::CourierReturn | MissionState::TaxiDrop => draw_circle(mx + game.mission.pos.x * scale, my + game.mission.pos.y * scale, 3.0, color_u8!(40, 220, 220, 255)),
+        MissionState::Hitman => draw_circle(mx + game.mission.pos.x * scale, my + game.mission.pos.y * scale, 3.5, color_u8!(255, 60, 60, 255)),
+        MissionState::Rampage => draw_circle(mx + game.mission.pos.x * scale, my + game.mission.pos.y * scale, 3.5, color_u8!(255, 100, 30, 255)),
         _ => {}
+    }
+    for s in &game.shops {
+        let c = match s.kind {
+            ShopKind::Gun => color_u8!(255, 150, 30, 255),
+            ShopKind::Spray => color_u8!(255, 120, 200, 255),
+            ShopKind::Hospital => color_u8!(240, 240, 240, 255),
+        };
+        draw_rectangle(mx + s.pos.x * scale - 2.0, my + s.pos.y * scale - 2.0, 4.0, 4.0, c);
     }
     draw_circle(mx + game.player.pos.x * scale, my + game.player.pos.y * scale, 3.0, WHITE);
 
@@ -129,6 +202,17 @@ pub fn draw(game: &Game, best: i32) {
         let at = if game.player.in_car.is_some() { "TURUN" } else { "MASUK" };
         let atw = measure_text(at, None, 14, 1.0).width;
         draw_text(at, ac.x - atw * 0.5, ac.y + 4.0, 14.0, Color::new(1.0, 1.0, 1.0, 0.7));
+        let wc = input::weapon_btn_center(w, h);
+        draw_circle(wc.x, wc.y, input::WEAPON_BTN_R, Color::new(1.0, 0.75, 0.3, 0.15));
+        draw_circle_lines(wc.x, wc.y, input::WEAPON_BTN_R, 2.0, Color::new(1.0, 0.8, 0.4, 0.5));
+        let wname = match game.player.weapon {
+            0 => "PISTOL",
+            1 => "SMG",
+            2 => "SHOTGN",
+            _ => "RIFLE",
+        };
+        let wnw = measure_text(wname, None, 11, 1.0).width;
+        draw_text(wname, wc.x - wnw * 0.5, wc.y + 4.0, 11.0, Color::new(1.0, 0.9, 0.7, 0.85));
         let pb = input::pause_btn_rect(w, h);
         draw_rectangle(pb.x, pb.y, pb.w, pb.h, Color::new(0.0, 0.0, 0.0, 0.4));
         draw_text("II", pb.x + 13.0, pb.y + 28.0, 22.0, Color::new(1.0, 1.0, 1.0, 0.8));
@@ -174,11 +258,11 @@ pub fn draw_title(best: i32) {
     draw_text(sub, w * 0.5 - sw * 0.5, h * 0.28 + 40.0, 24.0, color_u8!(200, 200, 220, 255));
 
     let lines = [
-        "Kumpulkan uang. Selesaikan misi kurir.",
-        "Curi mobil, lolos dari polisi, jangan WASTED!",
+        "Kumpulkan uang. 4 misi: Kurir, Taxi, Hitman, Rampage.",
+        "Belanjakan di GUN SHOP, PSpray, RS. Jangan WASTED!",
         "",
         "WASD / Panah  -  Gerak (kamera) / Ngemudi",
-        "SPASI / J  -  Tembak / Rem tangan",
+        "SPASI / J  -  Tembak / Rem tangan    1-4  -  Senjata",
         "E  -  Masuk / Keluar mobil",
         "Sentuh: stick kiri gerak - stick kanan bidik+tembak",
         "SHIFT  -  Lari    P  -  Jeda    R  -  Restart",

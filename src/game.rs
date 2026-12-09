@@ -7,6 +7,7 @@ use crate::input::{self, Input};
 use crate::ped::Ped;
 use crate::player::Player;
 use crate::vehicle::{Ai, CarKind, Vehicle};
+use crate::weapons::{self, WEAPONS};
 use crate::world::{self, World, TILE};
 
 const STEP_CARS: usize = 12;
@@ -20,6 +21,7 @@ pub struct Bullet {
     pub vel: Vec2,
     pub ttl: f32,
     pub from_player: bool,
+    pub dmg: f32,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -48,8 +50,12 @@ pub struct Particle {
 #[derive(Clone, Copy, PartialEq)]
 pub enum MissionState {
     Idle,
-    Go,
-    Return,
+    CourierGo,
+    CourierReturn,
+    TaxiGo,
+    TaxiDrop,
+    Hitman,
+    Rampage,
 }
 
 pub struct Mission {
@@ -57,6 +63,20 @@ pub struct Mission {
     pub pos: Vec2,
     pub reward: i32,
     pub timer: f32,
+    pub kills: i32,
+    pub need: i32,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum ShopKind {
+    Gun,
+    Spray,
+    Hospital,
+}
+
+pub struct Shop {
+    pub pos: Vec2,
+    pub kind: ShopKind,
 }
 
 pub struct Game {
@@ -69,6 +89,15 @@ pub struct Game {
     pub pickups: Vec<Pickup>,
     pub particles: Vec<Particle>,
     pub mission: Mission,
+    pub shops: Vec<Shop>,
+    pub shop_open: bool,
+    pub pending_buy: Option<usize>,
+    pub pending_switch: bool,
+    pub last_buy: f32,
+    pub spray_zone: bool,
+    pub spray_done: bool,
+    pub heal_zone: bool,
+    pub heal_done: bool,
     pub heat: f32,
     pub no_crime: f32,
     pub missions_done: i32,
@@ -135,7 +164,22 @@ impl Game {
                 pos: spawn,
                 reward: 0,
                 timer: 4.0,
+                kills: 0,
+                need: 8,
             },
+            shops: vec![
+                Shop { pos: spawn + vec2(150.0, 0.0), kind: ShopKind::Gun },
+                Shop { pos: spawn + vec2(-150.0, 0.0), kind: ShopKind::Spray },
+                Shop { pos: spawn + vec2(0.0, 150.0), kind: ShopKind::Hospital },
+            ],
+            shop_open: false,
+            pending_buy: None,
+            pending_switch: false,
+            last_buy: 0.0,
+            spray_zone: false,
+            spray_done: false,
+            heal_zone: false,
+            heal_done: false,
             heat: 0.0,
             no_crime: 0.0,
             missions_done: 0,
@@ -150,13 +194,17 @@ impl Game {
             pause_request: false,
             touched_once: false,
         };
-        let kinds = [CarKind::Sedan, CarKind::Sports, CarKind::Taxi, CarKind::Sedan];
+        let kinds = [CarKind::Sedan, CarKind::Sports, CarKind::Taxi, CarKind::Moto];
         let offs = [vec2(90.0, 0.0), vec2(-90.0, 0.0), vec2(0.0, 90.0), vec2(0.0, -90.0)];
         for (k, o) in kinds.into_iter().zip(offs) {
             let p = spawn + o;
             if !game.world.collides_box(p.x, p.y, 40.0, 40.0) {
                 game.vehicles.push(Vehicle::new(p, rand::gen_range(0.0, TAU), k));
             }
+        }
+        let amb = game.shops[2].pos + vec2(80.0, 50.0);
+        if !game.world.collides_box(amb.x, amb.y, 40.0, 40.0) {
+            game.vehicles.push(Vehicle::new(amb, 0.0, CarKind::Ambulance));
         }
         for _ in 0..10 {
             game.spawn_traffic();
@@ -186,6 +234,21 @@ impl Game {
         self.no_crime = 0.0;
     }
 
+    pub fn night(&self) -> f32 {
+        let t = (self.time * TAU / 240.0).sin();
+        ((t + 1.0) * 0.5).powi(2) * 0.45
+    }
+
+    fn damage_player(&mut self, dmg: f32) {
+        if self.player.armor > 0.0 {
+            let absorb = (dmg * 0.7).min(self.player.armor);
+            self.player.armor -= absorb;
+            self.player.hp -= dmg - absorb;
+        } else {
+            self.player.hp -= dmg;
+        }
+    }
+
     pub fn take_pause(&mut self) -> bool {
         let p = self.pause_request;
         self.pause_request = false;
@@ -203,6 +266,7 @@ impl Game {
         let h = screen_height();
         let fc = input::fire_btn_center(w, h);
         let ac = input::action_btn_center(w, h);
+        let wc = input::weapon_btn_center(w, h);
         let pb = input::pause_btn_rect(w, h);
         if let Some((id, _, _)) = self.joystick {
             if !ts.iter().any(|t| t.id == id) {
@@ -217,13 +281,24 @@ impl Game {
         for t in &ts {
             let in_fire = (t.position - fc).length() < input::FIRE_BTN_R;
             let in_action = (t.position - ac).length() < input::ACTION_BTN_R;
+            let in_weapon = (t.position - wc).length() < input::WEAPON_BTN_R;
             let in_pause = pb.intersect(Rect::new(t.position.x - 2.0, t.position.y - 2.0, 4.0, 4.0)).is_some();
+            let in_shop_row = self.shop_open
+                && (0..6).any(|i| input::shop_row_rect(w, h, i).intersect(Rect::new(t.position.x - 2.0, t.position.y - 2.0, 4.0, 4.0)).is_some());
             match t.phase {
                 TouchPhase::Started => {
                     if in_pause {
                         self.pause_request = true;
+                    } else if in_shop_row {
+                        for i in 0..6 {
+                            if input::shop_row_rect(w, h, i).intersect(Rect::new(t.position.x - 2.0, t.position.y - 2.0, 4.0, 4.0)).is_some() {
+                                self.pending_buy = Some(i);
+                            }
+                        }
                     } else if in_action {
                         self.pending_action = true;
+                    } else if in_weapon {
+                        self.pending_switch = true;
                     } else if t.position.x < w * 0.5 && self.joystick.is_none() {
                         self.joystick = Some((t.id, t.position, t.position));
                     } else if t.position.x >= w * 0.5 && t.position.y < h - 150.0 && self.aim_stick.is_none() {
@@ -259,6 +334,22 @@ impl Game {
 
     fn build_input(&mut self) -> Input {
         let mut inp = input::keyboard_input();
+        if is_key_pressed(KeyCode::Key1) {
+            self.player.weapon = 0;
+        }
+        if is_key_pressed(KeyCode::Key2) {
+            self.player.weapon = 1;
+        }
+        if is_key_pressed(KeyCode::Key3) {
+            self.player.weapon = 2;
+        }
+        if is_key_pressed(KeyCode::Key4) {
+            self.player.weapon = 3;
+        }
+        if self.pending_switch {
+            self.player.weapon = (self.player.weapon + 1) % WEAPONS.len();
+            self.pending_switch = false;
+        }
         let in_car = self.player.in_car.is_some();
         if let Some((_, anchor, cur)) = self.joystick {
             let d = cur - anchor;
@@ -291,9 +382,13 @@ impl Game {
 
     fn spawn_traffic(&mut self) {
         if let Some((p, angle)) = self.world.random_road_lane(self.player.pos, 700.0, 1400.0) {
-            let kind = match rand::gen_range(0, 10) {
+            let kind = match rand::gen_range(0, 12) {
                 0..=2 => CarKind::Taxi,
                 3..=4 => CarKind::Sports,
+                5 => CarKind::Van,
+                6 => CarKind::Truck,
+                7 => CarKind::Moto,
+                8 => CarKind::Ambulance,
                 _ => CarKind::Sedan,
             };
             let mut v = Vehicle::new(p, angle, kind);
@@ -318,7 +413,36 @@ impl Game {
 
     fn spawn_ped(&mut self) {
         let p = self.world.random_walkable(Some(self.player.pos), 400.0, 1200.0);
-        self.peds.push(Ped::new(p));
+        let mut ped = Ped::new(p);
+        if rand::gen_range(0, 100) < 12 {
+            ped.mark_gang();
+        }
+        self.peds.push(ped);
+    }
+
+    fn buy(&mut self, i: usize) {
+        match i {
+            0..=3 => {
+                let wd = WEAPONS[i];
+                if self.player.money >= wd.price {
+                    self.player.money -= wd.price;
+                    self.player.ammo[i] += wd.pack;
+                    self.player.weapon = i;
+                }
+            }
+            4 => {
+                if self.player.money >= weapons::ARMOR_PRICE && self.player.armor < 99.0 {
+                    self.player.money -= weapons::ARMOR_PRICE;
+                    self.player.armor = 100.0;
+                }
+            }
+            _ => {
+                if self.player.money >= weapons::HEAL_PRICE && self.player.hp < 99.0 {
+                    self.player.money -= weapons::HEAL_PRICE;
+                    self.player.hp = 100.0;
+                }
+            }
+        }
     }
 
     fn spawn_pickup(&mut self, p: Vec2) {
@@ -390,18 +514,32 @@ impl Game {
 
     fn kill_ped(&mut self, i: usize, by_player: bool) {
         let pos = self.peds[i].pos;
+        let was_target = self.peds[i].target;
+        let was_gang = self.peds[i].gang;
         self.blood(pos);
-        if rand::gen_range(0.0, 1.0) < 0.6 {
+        if was_gang || rand::gen_range(0.0, 1.0) < 0.6 {
             self.pickups.push(Pickup {
                 pos,
-                kind: PickupKind::Cash(rand::gen_range(5, 30)),
+                kind: PickupKind::Cash(if was_gang { rand::gen_range(20, 60) } else { rand::gen_range(5, 30) }),
                 ttl: 25.0,
             });
+        }
+        if was_gang && rand::gen_range(0.0, 1.0) < 0.3 {
+            self.pickups.push(Pickup { pos: pos + vec2(8.0, 0.0), kind: PickupKind::Ammo, ttl: 25.0 });
         }
         self.peds.remove(i);
         if by_player {
             self.kills += 1;
             self.crime(2.0);
+            if self.mission.state == MissionState::Rampage {
+                self.mission.kills += 1;
+            }
+            if was_target && self.mission.state == MissionState::Hitman {
+                self.player.money += 800;
+                self.missions_done += 1;
+                self.mission.state = MissionState::Idle;
+                self.mission.timer = 8.0;
+            }
         }
         self.scare(pos, 350.0);
     }
@@ -471,7 +609,7 @@ impl Game {
         if self.player.in_car.is_none() {
             let d = (self.player.pos - pos).length();
             if d < 140.0 && self.player.invuln <= 0.0 {
-                self.player.hp -= (1.0 - d / 140.0) * 75.0;
+                self.damage_player((1.0 - d / 140.0) * 75.0);
                 self.player.invuln = 0.6;
             }
         }
@@ -524,18 +662,21 @@ impl Game {
             self.player.fire_cd = 0.1;
         } else {
             self.player.update_foot(dt, &self.world, inp.dir, inp.sprint);
-            if inp.fire && self.player.fire_cd <= 0.0 && self.player.ammo > 0 {
+            if inp.fire && self.player.fire_cd <= 0.0 && self.player.ammo[self.player.weapon] > 0 {
                 let m = self.player.muzzle();
-                let spread = rand::gen_range(-0.03, 0.03);
-                let a = self.player.facing + spread;
-                self.bullets.push(Bullet {
-                    pos: m,
-                    vel: vec2(a.cos(), a.sin()) * 650.0,
-                    ttl: 0.8,
-                    from_player: true,
-                });
-                self.player.fire_cd = 0.22;
-                self.player.ammo -= 1;
+                let wd = WEAPONS[self.player.weapon];
+                for _ in 0..wd.pellets {
+                    let a = self.player.facing + rand::gen_range(-wd.spread, wd.spread);
+                    self.bullets.push(Bullet {
+                        pos: m,
+                        vel: vec2(a.cos(), a.sin()) * 650.0,
+                        ttl: 0.8,
+                        from_player: true,
+                        dmg: wd.dmg,
+                    });
+                }
+                self.player.fire_cd = wd.rate;
+                self.player.ammo[self.player.weapon] -= 1;
                 self.particles.push(Particle {
                     pos: m,
                     vel: vec2(0.0, 0.0),
@@ -702,6 +843,7 @@ impl Game {
                             vel: vec2(a.cos(), a.sin()) * 650.0,
                             ttl: 0.9,
                             from_player: false,
+                            dmg: 8.0,
                         });
                         self.vehicles[i].fire_timer = (1.1 - stars as f32 * 0.12).max(0.45);
                     }
@@ -744,10 +886,34 @@ impl Game {
 
         let mut i = 0;
         while i < self.peds.len() {
-            self.peds[i].update(dt, &self.world);
+            let gang = self.peds[i].gang;
+            if gang {
+                let d = (self.peds[i].pos - player_pos).length();
+                self.peds[i].fire_timer -= dt;
+                if d < 280.0 {
+                    self.peds[i].chase(dt, &self.world, player_pos, 100.0);
+                    if self.peds[i].fire_timer <= 0.0 && d < 260.0 {
+                        let to = player_pos - self.peds[i].pos;
+                        let a = to.y.atan2(to.x) + rand::gen_range(-0.16, 0.16);
+                        self.bullets.push(Bullet {
+                            pos: self.peds[i].pos,
+                            vel: vec2(a.cos(), a.sin()) * 650.0,
+                            ttl: 0.9,
+                            from_player: false,
+                            dmg: 5.0,
+                        });
+                        self.peds[i].fire_timer = 1.4;
+                    }
+                } else {
+                    self.peds[i].update(dt, &self.world);
+                }
+            } else {
+                self.peds[i].update(dt, &self.world);
+            }
             let mut killer: Option<usize> = None;
+            let veh_r = |vi: usize| self.vehicles[vi].radius + 6.0;
             for (vi, v) in self.vehicles.iter().enumerate() {
-                if v.speed.abs() > 70.0 && (v.pos - self.peds[i].pos).length() < 26.0 {
+                if v.speed.abs() > 70.0 && (v.pos - self.peds[i].pos).length() < veh_r(vi) {
                     killer = Some(vi);
                     break;
                 }
@@ -769,7 +935,7 @@ impl Game {
                 }
             }
             if let Some((pos, dmg)) = hit {
-                self.player.hp -= dmg.min(45.0);
+                self.damage_player(dmg.min(45.0));
                 self.player.invuln = 0.7;
                 self.player.pos += vec2(0.0, 30.0);
                 self.shake = self.shake.max(0.5);
@@ -844,7 +1010,7 @@ impl Game {
             }
             if !remove && !b.from_player && !in_car && self.player.invuln <= 0.0 {
                 if (self.player.pos - b.pos).length() < 11.0 {
-                    self.player.hp -= 8.0;
+                    self.damage_player(b.dmg);
                     self.player.invuln = 0.35;
                     self.blood(self.player.pos);
                     self.shake = self.shake.max(0.3);
@@ -869,6 +1035,7 @@ impl Game {
                     vel: vec2(a.cos(), a.sin()) * 650.0,
                     ttl: 0.9,
                     from_player: false,
+                    dmg: 8.0,
                 });
                 self.cops[i].fire_timer = 1.0;
             }
@@ -904,7 +1071,7 @@ impl Game {
                 match kind {
                     PickupKind::Cash(n) => self.player.money += n,
                     PickupKind::Health => self.player.hp = (self.player.hp + 35.0).min(100.0),
-                    PickupKind::Ammo => self.player.ammo += 30,
+                    PickupKind::Ammo => self.player.ammo[self.player.weapon] += 30,
                 }
                 self.particles.push(Particle {
                     pos: self.pickups[i].pos,
@@ -926,18 +1093,46 @@ impl Game {
             MissionState::Idle => {
                 self.mission.timer -= dt;
                 if self.mission.timer <= 0.0 {
-                    self.mission.pos = self.world.random_walkable(Some(player_pos), 500.0, 1400.0);
-                    self.mission.state = MissionState::Go;
+                    match rand::gen_range(0, 4) {
+                        0 => {
+                            self.mission.pos = self.world.random_walkable(Some(player_pos), 500.0, 1400.0);
+                            self.mission.state = MissionState::CourierGo;
+                        }
+                        1 => {
+                            self.mission.pos = self.world.random_walkable(Some(player_pos), 600.0, 1400.0);
+                            self.mission.state = MissionState::TaxiGo;
+                        }
+                        2 => {
+                            let p = self.world.random_walkable(Some(player_pos), 600.0, 1000.0);
+                            let mut t = Ped::new(p);
+                            t.target = true;
+                            self.peds.push(t);
+                            self.mission.state = MissionState::Hitman;
+                        }
+                        _ => {
+                            self.mission.pos = self.world.random_walkable(Some(player_pos), 400.0, 900.0);
+                            for _ in 0..10 {
+                                let g = self.world.random_walkable(Some(self.mission.pos), 60.0, 350.0);
+                                let mut ped = Ped::new(g);
+                                ped.mark_gang();
+                                self.peds.push(ped);
+                            }
+                            self.mission.kills = 0;
+                            self.mission.need = 8;
+                            self.mission.timer = 40.0;
+                            self.mission.state = MissionState::Rampage;
+                        }
+                    }
                 }
             }
-            MissionState::Go => {
+            MissionState::CourierGo => {
                 if (self.mission.pos - player_pos).length() < 45.0 {
                     self.mission.pos = self.world.random_walkable(Some(player_pos), 500.0, 1400.0);
                     self.mission.reward = 350 + rand::gen_range(0, 200);
-                    self.mission.state = MissionState::Return;
+                    self.mission.state = MissionState::CourierReturn;
                 }
             }
-            MissionState::Return => {
+            MissionState::CourierReturn => {
                 if (self.mission.pos - player_pos).length() < 45.0 {
                     self.player.money += self.mission.reward;
                     self.missions_done += 1;
@@ -945,7 +1140,113 @@ impl Game {
                     self.mission.timer = 8.0;
                 }
             }
+            MissionState::TaxiGo => {
+                if (self.mission.pos - player_pos).length() < 50.0 && in_car {
+                    self.mission.pos = self.world.random_walkable(Some(player_pos), 600.0, 1500.0);
+                    self.mission.reward = 250 + ((self.mission.pos - player_pos).length() / 10.0) as i32;
+                    self.mission.state = MissionState::TaxiDrop;
+                }
+            }
+            MissionState::TaxiDrop => {
+                if (self.mission.pos - player_pos).length() < 50.0 && in_car {
+                    self.player.money += self.mission.reward;
+                    self.missions_done += 1;
+                    self.mission.state = MissionState::Idle;
+                    self.mission.timer = 8.0;
+                }
+            }
+            MissionState::Hitman => {
+                if let Some(t) = self.peds.iter().find(|p| p.target) {
+                    self.mission.pos = t.pos;
+                } else {
+                    self.mission.state = MissionState::Idle;
+                    self.mission.timer = 4.0;
+                }
+            }
+            MissionState::Rampage => {
+                self.mission.timer -= dt;
+                if self.mission.kills >= self.mission.need {
+                    self.player.money += 1000;
+                    self.missions_done += 1;
+                    self.mission.state = MissionState::Idle;
+                    self.mission.timer = 8.0;
+                } else if self.mission.timer <= 0.0 {
+                    self.mission.state = MissionState::Idle;
+                    self.mission.timer = 8.0;
+                }
+            }
         }
+
+        self.shop_open = !in_car
+            && (player_pos - self.shops[0].pos).length() < 85.0;
+        if self.shop_open {
+            for (k, key) in [
+                (0usize, KeyCode::Key1),
+                (1, KeyCode::Key2),
+                (2, KeyCode::Key3),
+                (3, KeyCode::Key4),
+                (4, KeyCode::Key5),
+                (5, KeyCode::Key6),
+            ] {
+                if is_key_pressed(key) {
+                    self.pending_buy = Some(k);
+                }
+            }
+            if let Some(i) = self.pending_buy.take() {
+                if self.time - self.last_buy > 0.2 {
+                    self.last_buy = self.time;
+                    self.buy(i);
+                }
+            }
+        } else {
+            self.pending_buy = None;
+        }
+        let in_spray = in_car && (player_pos - self.shops[1].pos).length() < 95.0;
+        if in_spray && !self.spray_zone && !self.spray_done && self.player.money >= weapons::SPRAY_PRICE {
+            let car_hp = self.vehicles[self.player.in_car.unwrap()].hp;
+            if self.heat > 0.01 || car_hp < 99.0 {
+                self.player.money -= weapons::SPRAY_PRICE;
+                self.heat = 0.0;
+                self.no_crime = 0.0;
+                self.vehicles[self.player.in_car.unwrap()].hp = 999.0;
+                self.spray_done = true;
+                let mut i = self.vehicles.len();
+                while i > 0 {
+                    i -= 1;
+                    if self.vehicles[i].ai == Ai::Police {
+                        self.remove_vehicle(i);
+                    }
+                }
+                self.cops.clear();
+                for _ in 0..14 {
+                    let a = rand::gen_range(0.0, TAU);
+                    self.particles.push(Particle {
+                        pos: player_pos,
+                        vel: vec2(a.cos(), a.sin()) * rand::gen_range(40.0, 140.0),
+                        life: 0.6,
+                        max_life: 0.6,
+                        size: 4.0,
+                        color: color_u8!(255, 120, 200, 255),
+                    });
+                }
+            }
+        }
+        if !in_spray {
+            self.spray_done = false;
+        }
+        self.spray_zone = in_spray;
+        let in_hosp = !in_car && (player_pos - self.shops[2].pos).length() < 80.0;
+        if in_hosp && !self.heal_zone && !self.heal_done
+            && self.player.hp < 99.0 && self.player.money >= weapons::HOSPITAL_PRICE
+        {
+            self.player.money -= weapons::HOSPITAL_PRICE;
+            self.player.hp = 100.0;
+            self.heal_done = true;
+        }
+        if !in_hosp {
+            self.heal_done = false;
+        }
+        self.heal_zone = in_hosp;
 
         let stars = self.stars();
         let police_count = self.vehicles.iter().filter(|v| v.ai == Ai::Police).count();
@@ -975,7 +1276,7 @@ impl Game {
         let mut i = self.peds.len();
         while i > 0 {
             i -= 1;
-            if (self.peds[i].pos - player_pos).length() > 1600.0 {
+            if !self.peds[i].target && (self.peds[i].pos - player_pos).length() > 1600.0 {
                 self.peds.remove(i);
             }
         }
@@ -1046,17 +1347,42 @@ impl Game {
             3.0 * vw / z,
             3.0 * vh / z,
         );
-        self.world.draw(view);
+        let night = self.night();
+        self.world.draw(view, night);
 
         let pulse = (self.time * 4.0).sin() * 0.5 + 0.5;
+        for s in &self.shops {
+            let col = match s.kind {
+                ShopKind::Gun => color_u8!(255, 150, 30, 255),
+                ShopKind::Spray => color_u8!(255, 120, 200, 255),
+                ShopKind::Hospital => color_u8!(240, 240, 240, 255),
+            };
+            draw_rectangle(s.pos.x - 32.0, s.pos.y - 22.0, 64.0, 44.0, color_u8!(35, 35, 42, 255));
+            draw_rectangle_lines(s.pos.x - 32.0, s.pos.y - 22.0, 64.0, 44.0, 2.0, col);
+            draw_circle(s.pos.x, s.pos.y, 40.0 + pulse * 5.0, Color::new(col.r, col.g, col.b, 0.10 + pulse * 0.08));
+            let label = match s.kind {
+                ShopKind::Gun => "GUN SHOP",
+                ShopKind::Spray => "PAY'N'SPRAY",
+                ShopKind::Hospital => "HOSPITAL",
+            };
+            draw_text(label, s.pos.x - 34.0, s.pos.y - 30.0, 15.0, col);
+        }
         match self.mission.state {
-            MissionState::Go => {
+            MissionState::CourierGo | MissionState::TaxiGo => {
                 draw_circle(self.mission.pos.x, self.mission.pos.y, 30.0 + pulse * 6.0, Color::new(1.0, 0.9, 0.2, 0.25));
                 draw_circle_lines(self.mission.pos.x, self.mission.pos.y, 30.0 + pulse * 6.0, 3.0, color_u8!(255, 220, 40, 255));
             }
-            MissionState::Return => {
+            MissionState::CourierReturn | MissionState::TaxiDrop => {
                 draw_circle(self.mission.pos.x, self.mission.pos.y, 30.0 + pulse * 6.0, Color::new(0.2, 0.9, 0.9, 0.25));
                 draw_circle_lines(self.mission.pos.x, self.mission.pos.y, 30.0 + pulse * 6.0, 3.0, color_u8!(40, 220, 220, 255));
+            }
+            MissionState::Hitman => {
+                draw_circle(self.mission.pos.x, self.mission.pos.y, 34.0 + pulse * 6.0, Color::new(1.0, 0.2, 0.2, 0.20));
+                draw_circle_lines(self.mission.pos.x, self.mission.pos.y, 34.0 + pulse * 6.0, 3.0, color_u8!(255, 60, 60, 255));
+            }
+            MissionState::Rampage => {
+                draw_circle(self.mission.pos.x, self.mission.pos.y, 40.0 + pulse * 8.0, Color::new(1.0, 0.4, 0.1, 0.18));
+                draw_circle_lines(self.mission.pos.x, self.mission.pos.y, 40.0 + pulse * 8.0, 3.0, color_u8!(255, 100, 30, 255));
             }
             _ => {}
         }
@@ -1086,7 +1412,7 @@ impl Game {
             c.draw();
         }
         for v in &self.vehicles {
-            v.draw();
+            v.draw(night);
         }
         self.player.draw();
 
@@ -1106,5 +1432,10 @@ impl Game {
         }
 
         set_default_camera();
+        if night > 0.01 {
+            let sw = screen_width();
+            let sh = screen_height();
+            draw_rectangle(0.0, 0.0, sw, sh, Color::new(0.02, 0.02, 0.10, night));
+        }
     }
 }

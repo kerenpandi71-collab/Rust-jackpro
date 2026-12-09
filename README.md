@@ -8,16 +8,23 @@ Jalan-jalan di kota, curi mobil, selesaikan misi kurir, kumpulkan uang, dan lolo
 ## Fitur
 
 - **Kota prosedural**: jalan raya dengan lajur dua arah, trotoar, gedung, taman, dan plaza pusat kota
-- **Mobil bisa dipinjem**: sedan, sport, taksi, dan mobil polisi — masuk/keluar dengan satu tombol
+- **8 kendaraan**: sedan, sport, taksi, polisi, motor, van, truk, ambulance — tiap kendaraan punya ukuran, kecepatan, dan nyetelan sendiri
+- **4 senjata**: Pistol, SMG, Shotgun (5 pellet sebar), Rifle — amunisi terpisah per senjata
+- **Toko di plaza kota**: Gun Shop (senjata/armor/HP), Pay'n'Spray ($200 hapus wanted + perbaiki mobil), Rumah Sakit (heal $100)
 - **Traffic AI**: mobil lalu lintas berjalan di lajur kanan, berhenti kalau ada halangan, belok di persimpangan
-- **Pejalan kaki**: jalan santai, panik & kabur saat ada tembakan
+- **Pejalan kaki & geng**: warga jalan santai dan panik saat ada tembakan; anggota geng mengejar & menembak kalau dekat
 - **Sistem wanted 5 bintang**: nembak, tabrak lari, curi mobil, dan habisi polisi menaikkan level buronan
 - **Polisi**: mobil patroli mengejar & menembak, polisi jalan kaki muncul di wanted 3+
-- **Misi kurir**: ambil paket (marker kuning) lalu antar (marker cyan) untuk hadiah uang
-- **Pickup**: uang, kesehatan, dan amunisi tersebar di kota
+- **4 jenis misi bergantian otomatis**:
+  - **Kurir**: ambil paket (kuning) → antar (cyan), hadiah $350+
+  - **Taxi**: jemput penumpang dengan mobil → antar, hadiah sesuai jarak
+  - **Hitman**: buru & habisi target berlingkar merah, +$800
+  - **Rampage**: habisi 8 geng dalam 40 detik, +$1000
+- **Armor**: menyerap 70% damage sebelum HP
 - **Ledakan**: mobil punya HP; nembak sampai meledak merusak sekitar
-- **HUD lengkap**: minimap, bintang wanted, uang, HP, amunisi, FPS
-- **Kontrol sentuh**: joystick virtual + tombol TEMBAK / MASUK-TURUN untuk Android
+- **Siklus siang-malam**: langit gelap, jendela gedung menyala, lampu sorot mobil
+- **HUD lengkap**: minimap + blip toko/misi, bintang wanted, uang, HP, armor, senjata+amunisi, panel belanja, FPS
+- **Kontrol sentuh twin-stick**: joystick kiri gerak, stick kanan bidik+tembak, tombol TEMBAK/MASUK/TURUN/GANTI senjata
 - **Rekor uang tersimpan** otomatis
 
 ## Kontrol Desktop
@@ -26,6 +33,8 @@ Jalan-jalan di kota, curi mobil, selesaikan misi kurir, kumpulkan uang, dan lolo
 |---|---|
 | WASD / Panah | Gerak relatif kamera / Ngemudi (gas-rem-belok) |
 | SPASI / J | Tembak / Rem tangan (di mobil) |
+| 1-4 | Pilih senjata (Pistol/SMG/Shotgun/Rifle) |
+| 1-6 (di toko) | Beli barang |
 | E | Masuk / Keluar mobil |
 | SHIFT | Lari |
 | P | Jeda |
@@ -52,14 +61,15 @@ Minimap tetap utara ke atas.
 src/
 ├── main.rs      # entry desktop
 ├── lib.rs       # entry Android + game loop + state (Title/Playing/Paused/Wasted)
-├── game.rs      # orkestrasi: wanted system, misi, peluru, ledakan, spawn/despawn
+├── game.rs      # orkestrasi: misi, toko, wanted system, peluru, ledakan, spawn
 ├── world.rs     # generator kota prosedural + collision + render ter-cull
-├── vehicle.rs   # fisika ngemudi + AI traffic + mobil polisi
-├── ped.rs       # pejalan kaki (jalan & kabur)
+├── vehicle.rs   # fisika ngemudi 8 kendaraan + AI traffic + mobil polisi
+├── weapons.rs   # tabel senjata (damage, rate, spread, harga)
+├── ped.rs       # pejalan kaki, geng, target hitman
 ├── cop.rs       # polisi jalan kaki
-├── player.rs    # pemain jalan kaki / di mobil
-├── input.rs     # keyboard + sentuh (joystick & tombol)
-└── hud.rs       # HUD, minimap, judul, jeda, WASTED
+├── player.rs    # pemain: HP, armor, senjata, uang
+├── input.rs     # keyboard + sentuh (joystick, tombol, baris toko)
+└── hud.rs       # HUD, minimap, panel toko, judul, jeda, WASTED
 ```
 
 ## Build Desktop

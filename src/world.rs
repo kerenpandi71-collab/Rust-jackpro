@@ -194,7 +194,7 @@ impl World {
         None
     }
 
-    pub fn draw(&self, view: Rect) {
+    pub fn draw(&self, view: Rect, night: f32) {
         let tx0 = ((view.x / TILE).floor() as i64).max(0);
         let ty0 = ((view.y / TILE).floor() as i64).max(0);
         let tx1 = (((view.x + view.w) / TILE).ceil() as i64).min(MAP_W as i64 - 1);
@@ -249,7 +249,7 @@ impl World {
                         draw_rectangle(px, py, TILE, TILE, col);
                         let wx = hash2(tx, ty, self.seed ^ 0x88);
                         if wx > 0.35 {
-                            let lit = wx > 0.86;
+                            let lit = wx > 0.86 - night * 0.45;
                             let wcol = if lit {
                                 color_u8!(255, 220, 130, 200)
                             } else {

@@ -10,6 +10,9 @@ pub struct Ped {
     pub flee_from: Vec2,
     pub color: Color,
     pub anim: f32,
+    pub gang: bool,
+    pub target: bool,
+    pub fire_timer: f32,
 }
 
 const PED_COLORS: [Color; 8] = [
@@ -34,6 +37,36 @@ impl Ped {
             flee_from: pos,
             color: PED_COLORS[rand::gen_range(0, PED_COLORS.len())],
             anim: rand::gen_range(0.0, 10.0),
+            gang: false,
+            target: false,
+            fire_timer: rand::gen_range(0.5, 1.5),
+        }
+    }
+
+    pub fn mark_gang(&mut self) {
+        self.gang = true;
+        self.color = match rand::gen_range(0, 3) {
+            0 => color_u8!(170, 30, 30, 255),
+            1 => color_u8!(120, 20, 60, 255),
+            _ => color_u8!(200, 80, 20, 255),
+        };
+    }
+
+    pub fn chase(&mut self, dt: f32, world: &World, target: Vec2, speed: f32) {
+        self.anim += dt * 7.0;
+        let to = target - self.pos;
+        let d = to.length();
+        if d > 1.0 {
+            let dir = to / d;
+            let nx = self.pos + vec2(dir.x, 0.0) * speed * dt;
+            if !world.solid_px(nx.x, self.pos.y) {
+                self.pos.x = nx.x;
+            }
+            let ny = self.pos + vec2(0.0, dir.y) * speed * dt;
+            if !world.solid_px(self.pos.x, ny.y) {
+                self.pos.y = ny.y;
+            }
+            self.dir = dir;
         }
     }
 
@@ -82,6 +115,12 @@ impl Ped {
         let bob = (self.anim * 6.0).sin() * 1.5;
         draw_circle(self.pos.x + 1.5, self.pos.y + 1.5, 8.0, Color::new(0.0, 0.0, 0.0, 0.25));
         draw_circle(self.pos.x, self.pos.y, 8.0, self.color);
+        if self.gang {
+            draw_circle(self.pos.x, self.pos.y, 5.5, Color::new(self.color.r, self.color.g, self.color.b, 1.0));
+        }
         draw_circle(self.pos.x + self.dir.x * 2.0, self.pos.y + self.dir.y * 2.0 + bob * 0.1, 4.5, color_u8!(235, 195, 160, 255));
+        if self.target {
+            draw_circle_lines(self.pos.x, self.pos.y, 13.0 + (self.anim * 2.0).sin() * 2.0, 2.0, color_u8!(255, 60, 60, 255));
+        }
     }
 }

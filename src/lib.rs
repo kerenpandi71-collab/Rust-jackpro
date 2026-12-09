@@ -5,6 +5,7 @@ pub mod input;
 pub mod ped;
 pub mod player;
 pub mod vehicle;
+pub mod weapons;
 pub mod world;
 
 use game::Game;
@@ -145,7 +146,9 @@ pub async fn run() {
 impl Game {
     pub fn respawn(&mut self) {
         self.player.hp = 100.0;
-        self.player.ammo = self.player.ammo.max(30);
+        self.player.armor = 0.0;
+        self.player.weapon = 0;
+        self.player.ammo[0] = self.player.ammo[0].max(30);
         self.player.money = self.player.money * 90 / 100;
         self.player.in_car = None;
         self.player.invuln = 2.0;
@@ -157,6 +160,7 @@ impl Game {
         self.vehicles.retain(|v| v.kind != crate::vehicle::CarKind::Police);
         self.mission.state = crate::game::MissionState::Idle;
         self.mission.timer = 5.0;
+        self.shop_open = false;
         self.shake = 0.0;
     }
 }

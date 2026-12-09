@@ -1,5 +1,5 @@
 [package]
-name = "rust-jackpro"
+name = "rustjackpro"
 version = "0.1.0"
 edition = "2021"
 description = "Rust JackPro - game petualangan 2D 60 FPS, full Rust"

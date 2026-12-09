@@ -66,7 +66,7 @@ Game ini bisa di-build ke **APK Android (arm64)** dengan [cargo-quad-apk](https:
 ```bash
 docker run --rm -v "$(pwd)":/root/src -w /root/src notfl3/cargo-apk \
   cargo quad-apk build --release
-# hasil: target/android-artifacts/release/apk/rust-jackpro.apk
+# hasil: target/android-artifacts/release/apk/rustjackpro.apk
 ```
 
 > Catatan: APK ditandatangani dengan **debug keystore** yang di-generate otomatis oleh cargo-quad-apk — cukup untuk sideload dan testing, bukan untuk upload ke Google Play. Untuk rilis resmi, buat keystore production sendiri dan sign ulang dengan `apksigner`.

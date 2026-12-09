@@ -1,6 +1,7 @@
 use macroquad::prelude::*;
 
 use crate::enemy::Enemy;
+use crate::input::keyboard_input;
 use crate::player::Player;
 use crate::world::{World, MAP_H, MAP_W, TILE};
 
@@ -28,6 +29,9 @@ pub struct Game {
     pub wave: i32,
     pub spawn_timer: f32,
     pub shake: f32,
+    pub joystick: Option<(u64, Vec2, Vec2)>,
+    pub pending_attack: bool,
+    pub touched_once: bool,
 }
 
 fn burst(particles: &mut Vec<Particle>, pos: Vec2, color: Color, n: usize) {
@@ -105,12 +109,56 @@ impl Game {
             wave: 0,
             spawn_timer: 4.0,
             shake: 0.0,
+            joystick: None,
+            pending_attack: false,
+            touched_once: false,
+        }
+    }
+
+    pub fn handle_touch_frame(&mut self) {
+        let touches_list = touches();
+        if touches_list.is_empty() {
+            return;
+        }
+        self.touched_once = true;
+
+        if let Some((id, _, _)) = self.joystick {
+            if !touches_list.iter().any(|t| t.id == id) {
+                self.joystick = None;
+            }
+        }
+
+        for t in &touches_list {
+            if t.phase == TouchPhase::Started {
+                if self.joystick.is_none() && t.position.x < screen_width() * 0.65 {
+                    self.joystick = Some((t.id, t.position, t.position));
+                } else {
+                    self.pending_attack = true;
+                }
+            } else if let Some((id, origin, _)) = self.joystick {
+                if t.id == id {
+                    self.joystick = Some((id, origin, t.position));
+                }
+            }
         }
     }
 
     pub fn update(&mut self, dt: f32) {
+        let mut input = keyboard_input();
+
+        if let Some((_, origin, current)) = self.joystick {
+            let delta = current - origin;
+            if delta.length() > 8.0 {
+                input.dir = delta.normalize();
+            }
+        }
+        if self.pending_attack {
+            input.attack = true;
+            self.pending_attack = false;
+        }
+
         let player_center = self.player.center();
-        self.player.update(dt, &self.world);
+        self.player.update(dt, &self.world, &input);
         self.shake = (self.shake - dt * 3.0).max(0.0);
 
         if let Some(rect) = self.player.attack_rect() {

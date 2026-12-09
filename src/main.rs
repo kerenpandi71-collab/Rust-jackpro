@@ -1,6 +1,7 @@
 mod enemy;
 mod game;
 mod hud;
+mod input;
 mod player;
 mod world;
 
@@ -40,12 +41,16 @@ async fn main() {
         match state {
             State::Title => {
                 acc = 0.0;
-                if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
+                if is_key_pressed(KeyCode::Enter)
+                    || is_key_pressed(KeyCode::Space)
+                    || touches().iter().any(|t| t.phase == TouchPhase::Started)
+                {
                     game = Game::new();
                     state = State::Playing;
                 }
             }
             State::Playing => {
+                game.handle_touch_frame();
                 while acc >= STEP {
                     game.update(STEP);
                     if game.player.hp <= 0 {
@@ -64,7 +69,10 @@ async fn main() {
             }
             State::GameOver | State::Win => {
                 acc = 0.0;
-                if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::R) {
+                if is_key_pressed(KeyCode::Enter)
+                    || is_key_pressed(KeyCode::R)
+                    || touches().iter().any(|t| t.phase == TouchPhase::Started)
+                {
                     game = Game::new();
                     state = State::Playing;
                 }
@@ -166,7 +174,7 @@ fn draw_title() {
     );
 
     if (t * 2.0).sin() > -0.2 {
-        let start = "Tekan ENTER untuk memulai";
+        let start = "Tekan ENTER / Ketuk layar untuk memulai";
         let d4 = measure_text(start, None, 30, 1.0);
         draw_text(
             start,

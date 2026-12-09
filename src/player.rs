@@ -1,5 +1,6 @@
 use macroquad::prelude::*;
 
+use crate::input::Input;
 use crate::world::World;
 
 pub struct Player {
@@ -48,24 +49,11 @@ impl Player {
         Rect::new(self.pos.x, self.pos.y, self.size, self.size)
     }
 
-    pub fn update(&mut self, dt: f32, world: &World) {
-        let mut dir = Vec2::ZERO;
-        if is_key_down(KeyCode::A) || is_key_down(KeyCode::Left) {
-            dir.x -= 1.0;
-        }
-        if is_key_down(KeyCode::D) || is_key_down(KeyCode::Right) {
-            dir.x += 1.0;
-        }
-        if is_key_down(KeyCode::W) || is_key_down(KeyCode::Up) {
-            dir.y -= 1.0;
-        }
-        if is_key_down(KeyCode::S) || is_key_down(KeyCode::Down) {
-            dir.y += 1.0;
-        }
+    pub fn update(&mut self, dt: f32, world: &World, input: &Input) {
+        let dir = input.dir;
 
         self.moving = dir.length_squared() > 0.0;
         if self.moving {
-            dir = dir.normalize();
             self.facing = dir;
         }
         self.anim += dt * if self.moving { 9.0 } else { 2.5 };
@@ -76,17 +64,13 @@ impl Player {
         self.dash_timer -= dt;
         self.dash_cooldown -= dt;
 
-        if (is_key_pressed(KeyCode::LeftShift) || is_key_pressed(KeyCode::E))
-            && self.dash_cooldown <= 0.0
-        {
+        if input.dash && self.dash_cooldown <= 0.0 {
             self.dash_timer = DASH_DURATION;
             self.dash_cooldown = DASH_COOLDOWN;
             self.invuln = self.invuln.max(0.18);
         }
 
-        if (is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::J))
-            && self.attack_cooldown <= 0.0
-        {
+        if input.attack && self.attack_cooldown <= 0.0 {
             self.attack_timer = ATTACK_DURATION;
             self.attack_cooldown = ATTACK_COOLDOWN;
         }

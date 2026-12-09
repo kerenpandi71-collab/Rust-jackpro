@@ -45,3 +45,41 @@ jobs:
           name: rust-jackpro-windows-latest
           path: target/release/rust-jackpro.exe
           if-no-files-found: error
+
+  build-android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_NDK_ROOT: ${{ env.ANDROID_HOME }}/ndk
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Resolve Android NDK path
+        run: echo "ANDROID_NDK_ROOT=$(ls -d $ANDROID_HOME/ndk/* | head -n 1)" >> $GITHUB_ENV
+
+      - name: Install cargo-apk
+        run: cargo install --locked cargo-apk
+
+      - name: Build APK (arm64)
+        run: cargo apk build --release --target aarch64-linux-android
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-jackpro-android
+          path: target/*/release/apk/*.apk
+          if-no-files-found: error

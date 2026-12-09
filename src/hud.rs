@@ -63,6 +63,28 @@ pub fn draw(game: &Game, fps: i32) {
     );
 
     draw_minimap(game);
+
+    if let Some((_, origin, current)) = game.joystick {
+        draw_circle(origin.x, origin.y, 56.0, Color::new(1.0, 1.0, 1.0, 0.12));
+        draw_circle_lines(origin.x, origin.y, 56.0, 2.0, Color::new(1.0, 1.0, 1.0, 0.35));
+        let mut delta = current - origin;
+        if delta.length() > 56.0 {
+            delta = delta.normalize() * 56.0;
+        }
+        draw_circle(origin.x + delta.x, origin.y + delta.y, 24.0, Color::new(1.0, 1.0, 1.0, 0.35));
+    }
+
+    if game.touched_once {
+        let hint = "Kiri layar: joystick gerak  |  Ketuk kanan: serang";
+        let d = measure_text(hint, None, 18, 1.0);
+        draw_text(
+            hint,
+            screen_width() / 2.0 - d.width / 2.0,
+            screen_height() - 12.0,
+            18.0,
+            Color::new(1.0, 1.0, 1.0, 0.45),
+        );
+    }
 }
 
 fn draw_heart(x: f32, y: f32, s: f32, filled: bool) {

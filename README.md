@@ -14,6 +14,8 @@ Kamu adalah kesatria biru di sebuah pulau misterius. **Kumpulkan 12 permata** cy
 
 ## Kontrol
 
+### Desktop
+
 | Tombol | Aksi |
 |---|---|
 | `WASD` / Panah | Bergerak |
@@ -21,6 +23,14 @@ Kamu adalah kesatria biru di sebuah pulau misterius. **Kumpulkan 12 permata** cy
 | `SHIFT` / `E` | Dash (cepat + kebal sesaat) |
 | `R` | Restart |
 | `ESC` | Kembali ke menu |
+
+### Android (layar sentuh)
+
+| Sentuhan | Aksi |
+|---|---|
+| Sentuh & seret sisi **kiri** layar | Virtual joystick untuk bergerak |
+| Ketuk sisi **kanan** layar | Serang |
+| Ketuk layar | Mulai / main lagi |
 
 ## Fitur
 
@@ -39,18 +49,35 @@ Butuh [Rust](https://rustup.rs) terinstall:
 cargo run --release
 ```
 
+## Android 🤖
+
+Game ini bisa di-build ke **APK Android (arm64)**:
+
+**Cara cepat** — unduh dari CI: buka tab **[Actions → Build](https://github.com/kerenpandi71-collab/Rust-jackpro/actions/workflows/build.yml)** → pilih run terbaru → unduh artifact **`rust-jackpro-android`** → install `rust-jackpro.apk` di HP Android (perlu mengizinkan "install dari sumber tidak dikenal").
+
+**Build lokal** (butuh [Android SDK + NDK](https://developer.android.com/studio)):
+
+```bash
+cargo install --locked cargo-apk
+rustup target add aarch64-linux-android
+cargo apk build --release --target aarch64-linux-android
+# hasil: target/aarch64-linux-android/release/apk/rust-jackpro.apk
+cargo apk run    # install + jalankan di HP yang terhubung via adb
+```
+
 ## Build GitHub Actions
 
-Repo ini punya workflow CI (`.github/workflows/build.yml`) yang otomatis melakukan `cargo check` + `cargo build --release` di **Linux, Windows, dan macOS** pada setiap push/PR, lalu mengunggah binary sebagai artifact. Binary bisa diunduh dari tab **Actions → Build → Artifacts**.
+Repo ini punya workflow CI (`.github/workflows/build.yml`) yang otomatis melakukan `cargo check` + `cargo build --release` di **Linux, Windows, macOS**, plus **APK Android (arm64)** pada setiap push/PR, lalu mengunggah semuanya sebagai artifact. Binary bisa diunduh dari tab **Actions → Build → Artifacts**.
 
 ## Struktur Kode
 
 ```
 src/
 ├── main.rs    # Entry point, game loop fixed timestep 60 FPS, state machine, title screen
-├── game.rs    # Logika inti: skor, gelombang musuh, permata, partikel, kamera + screen shake
+├── game.rs    # Logika inti: skor, gelombang musuh, permata, partikel, kamera, joystick sentuh
 ├── player.rs  # Kesatria: gerak, dash, serangan pedang, rendering prosedural
 ├── enemy.rs   # Slime (normal & elite): AI kejar/wander, knockback, HP
+├── input.rs   # Input keyboard + touch (virtual joystick)
 ├── world.rs   # Peta tile 48x32 ter-prosedural + collision detection
-└── hud.rs     # HUD: hati, skor, minimap, layar menang/kalah
+└── hud.rs     # HUD: hati, skor, minimap, joystick overlay, layar menang/kalah
 ```

@@ -6,11 +6,12 @@ Game petualangan 2D **full Rust** (tanpa aset eksternal — semua grafis digamba
 
 ## Cara Main
 
-Kamu adalah kesatria biru di sebuah pulau misterius. **Kumpulkan 12 permata** cyan sambil mengalahkan slime hijau (dan slime merah bermahkota yang lebih kuat). Setiap 9 detik gelombang musuh baru muncul — makin lama makin banyak!
+Kamu adalah kesatria biru di sebuah pulau misterius. Lewati **3 level** (peta baru tiap level): kumpulkan **12 permata** cyan sambil mengalahkan slime hijau, slime merah bermahkota, dan **slime pemanah** (ungu, menembak proyektil). Di akhir level 3, **Raja Slime** muncul — kalahkan dia untuk menang. Setiap 9 detik (makin singkat tiap level) gelombang musuh baru muncul — makin lama makin banyak!
 
 - Setiap permata yang diambil: **+50 skor** dan memulihkan 1 HP
-- Setiap musuh dikalahkan: **+10 skor**
-- HP habis = game over, semua permata terkumpul = menang
+- Setiap musuh dikalahkan: **+10 skor** (kadang menjatuhkan hati +1 HP); Raja Slime: **+250 skor** + 3 hati
+- HP habis = game over; Raja Slime dikalahkan = menang
+- **Rekor skor** tersimpan otomatis dan ditampilkan di menu & HUD
 
 ## Kontrol
 
@@ -21,6 +22,7 @@ Kamu adalah kesatria biru di sebuah pulau misterius. **Kumpulkan 12 permata** cy
 | `WASD` / Panah | Bergerak |
 | `SPASI` / `J` | Serang (ayunan pedang) |
 | `SHIFT` / `E` | Dash (cepat + kebal sesaat) |
+| `P` | Jeda / lanjut |
 | `R` | Restart |
 | `ESC` | Kembali ke menu |
 
@@ -30,16 +32,20 @@ Kamu adalah kesatria biru di sebuah pulau misterius. **Kumpulkan 12 permata** cy
 |---|---|
 | Sentuh & seret sisi **kiri** layar | Virtual joystick untuk bergerak |
 | Ketuk sisi **kanan** layar | Serang |
-| Ketuk layar | Mulai / main lagi |
+| Ketuk sisi **kanan** layar | Serang |
+| Ketuk layar | Mulai / main lagi / lanjut dari jeda |
 
 ## Fitur
 
 - ✅ Full Rust (macroquad), nol aset eksternal — binary hasil build hanya ~1.1 MB
 - ✅ **Fixed timestep 60 FPS** — logika game selalu deterministik di setiap frame
+- ✅ **3 level dengan peta baru** + boss fight **Raja Slime** (proyektil kipas & cincin, HP bar besar)
+- ✅ 4 jenis musuh: slime biasa, **slime pemanah** (menembak & menjaga jarak), slime elite bermahkota, dan boss
 - ✅ Peta dunia ter-prosedural (rumput, pohon, batu, air yang beranimasi) dengan seed acak tiap main
 - ✅ AI musuh: mengejar pemain, wander saat jauh, knockback saat dipukul
 - ✅ Sistem combat: ayunan pedang dengan arc, dash, invulnerability frames
-- ✅ Partikel, screen shake, HUD (hati HP, skor, cooldown dash, minimap real-time), counter FPS
+- ✅ **Pickup hati** dari musuh yang dikalahkan, **high score persisten**, **mode jeda (P)**
+- ✅ Partikel, screen shake, HUD (hati HP, skor, rekor, level, cooldown dash, minimap real-time, HP bar boss), counter FPS
 
 ## Menjalankan
 
@@ -76,11 +82,11 @@ Repo ini punya workflow CI (`.github/workflows/build.yml`) yang otomatis melakuk
 ```
 src/
 ├── main.rs    # Entry desktop yang memanggil lib.rs
-├── game.rs    # Logika inti: skor, gelombang musuh, permata, partikel, kamera, joystick sentuh
+├── game.rs    # Logika inti: level, skor, gelombang musuh, permata, proyektil, pickup, partikel, kamera
 ├── player.rs  # Kesatria: gerak, dash, serangan pedang, rendering prosedural
-├── enemy.rs   # Slime (normal & elite): AI kejar/wander, knockback, HP
+├── enemy.rs   # Slime (biasa, pemanah, elite) & Raja Slime: AI kejar/wander, tembak, knockback, HP
 ├── input.rs   # Input keyboard + touch (virtual joystick)
-├── lib.rs     # Entry Android (cdylib) + game loop
+├── lib.rs     # Entry Android (cdylib) + game loop + state (menu, main, jeda, menang/kalah) + rekor skor
 ├── world.rs   # Peta tile 48x32 ter-prosedural + collision detection
-└── hud.rs     # HUD: hati, skor, minimap, joystick overlay, layar menang/kalah
+└── hud.rs     # HUD: hati, skor, rekor, level, HP bar boss, minimap, joystick overlay, layar menang/kalah
 ```

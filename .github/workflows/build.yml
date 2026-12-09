@@ -49,8 +49,6 @@ jobs:
   build-android:
     name: Build Android APK
     runs-on: ubuntu-latest
-    env:
-      ANDROID_NDK_ROOT: ${{ env.ANDROID_HOME }}/ndk
     steps:
       - uses: actions/checkout@v4
 

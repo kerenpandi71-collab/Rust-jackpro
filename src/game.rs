@@ -1,486 +1,1043 @@
 use macroquad::prelude::*;
 
-use crate::enemy::{Enemy, Kind};
-use crate::input::keyboard_input;
+use std::f32::consts::{PI, TAU};
+
+use crate::cop::Cop;
+use crate::input::{self, Input};
+use crate::ped::Ped;
 use crate::player::Player;
-use crate::world::{World, MAP_H, MAP_W, TILE};
+use crate::vehicle::{Ai, CarKind, Vehicle};
+use crate::world::{self, World, TILE};
 
-const GEM_COUNT: usize = 12;
-const MAX_ENEMIES: usize = 35;
-const MAX_LEVEL: u32 = 3;
+const STEP_CARS: usize = 12;
+const STEP_PEDS: usize = 18;
+const MAX_COP_CARS: usize = 5;
+const MAX_COPS: usize = 4;
 
+#[derive(Clone, Copy)]
+pub struct Bullet {
+    pub pos: Vec2,
+    pub vel: Vec2,
+    pub ttl: f32,
+    pub from_player: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum PickupKind {
+    Cash(i32),
+    Health,
+    Ammo,
+}
+
+pub struct Pickup {
+    pub pos: Vec2,
+    pub kind: PickupKind,
+    pub ttl: f32,
+}
+
+#[derive(Clone, Copy)]
 pub struct Particle {
     pub pos: Vec2,
     pub vel: Vec2,
     pub life: f32,
     pub max_life: f32,
-    pub color: Color,
     pub size: f32,
+    pub color: Color,
 }
 
-pub struct Projectile {
-    pub pos: Vec2,
-    pub vel: Vec2,
-    pub life: f32,
+#[derive(Clone, Copy, PartialEq)]
+pub enum MissionState {
+    Idle,
+    Go,
+    Return,
 }
 
-pub struct Pickup {
+pub struct Mission {
+    pub state: MissionState,
     pub pos: Vec2,
-    pub life: f32,
+    pub reward: i32,
+    pub timer: f32,
 }
 
 pub struct Game {
     pub world: World,
     pub player: Player,
-    pub enemies: Vec<Enemy>,
-    pub gems: Vec<Vec2>,
-    pub gem_total: usize,
-    pub particles: Vec<Particle>,
-    pub projectiles: Vec<Projectile>,
+    pub vehicles: Vec<Vehicle>,
+    pub peds: Vec<Ped>,
+    pub cops: Vec<Cop>,
+    pub bullets: Vec<Bullet>,
     pub pickups: Vec<Pickup>,
-    pub score: i32,
+    pub particles: Vec<Particle>,
+    pub mission: Mission,
+    pub heat: f32,
+    pub no_crime: f32,
+    pub missions_done: i32,
     pub kills: i32,
-    pub wave: i32,
-    pub level: u32,
-    pub spawn_timer: f32,
+    pub time: f32,
     pub shake: f32,
-    pub transition: f32,
-    pub boss_spawned: bool,
     pub joystick: Option<(u64, Vec2, Vec2)>,
-    pub pending_attack: bool,
+    pub pending_action: bool,
+    pub touch_fire: bool,
+    pub pause_request: bool,
     pub touched_once: bool,
 }
 
-fn burst(particles: &mut Vec<Particle>, pos: Vec2, color: Color, n: usize) {
-    for _ in 0..n {
-        let a = rand::gen_range(0.0, std::f32::consts::TAU);
-        let speed = rand::gen_range(40.0, 220.0);
-        particles.push(Particle {
-            pos,
-            vel: vec2(a.cos(), a.sin()) * speed,
-            life: rand::gen_range(0.25, 0.6),
-            max_life: 0.6,
-            color,
-            size: rand::gen_range(2.0, 5.0),
-        });
+fn wrap_angle(a: f32) -> f32 {
+    let mut a = a;
+    while a > PI {
+        a -= TAU;
     }
-}
-
-fn find_spawn_pos(world: &World, player: Vec2) -> Option<Vec2> {
-    for _ in 0..60 {
-        let tx = rand::gen_range(2, MAP_W as i32 - 2);
-        let ty = rand::gen_range(2, MAP_H as i32 - 2);
-        let c = vec2(tx as f32 * TILE + TILE * 0.5, ty as f32 * TILE + TILE * 0.5);
-        if world.collides(c.x - 13.0, c.y - 13.0, 26.0, 26.0) {
-            continue;
-        }
-        if c.distance(player) < 320.0 {
-            continue;
-        }
-        return Some(c);
+    while a < -PI {
+        a += TAU;
     }
-    None
-}
-
-fn draw_heart_shape(x: f32, y: f32, s: f32) {
-    let color = Color::new(1.0, 0.35, 0.45, 1.0);
-    draw_circle(x - s * 0.35, y - s * 0.2, s * 0.45, color);
-    draw_circle(x + s * 0.35, y - s * 0.2, s * 0.45, color);
-    draw_poly(x, y + s * 0.3, 3, s * 0.75, 180.0, color);
+    a
 }
 
 impl Game {
-    fn make_gems(world: &World, center: Vec2) -> Vec<Vec2> {
-        let mut gems: Vec<Vec2> = Vec::new();
-        let mut attempts = 0;
-        while gems.len() < GEM_COUNT && attempts < 600 {
-            attempts += 1;
-            let x = rand::gen_range(2, MAP_W as i32 - 2) as f32 * TILE + TILE * 0.5;
-            let y = rand::gen_range(2, MAP_H as i32 - 2) as f32 * TILE + TILE * 0.5;
-            let p = vec2(x, y);
-            if world.collides(x - 10.0, y - 10.0, 20.0, 20.0) {
-                continue;
+    pub fn new() -> Game {
+        let seed = rand::gen_range(1, 999999);
+        let world = World::new(seed);
+        let spawn = world.spawn_point();
+        let mut game = Game {
+            world,
+            player: Player::new(spawn),
+            vehicles: Vec::new(),
+            peds: Vec::new(),
+            cops: Vec::new(),
+            bullets: Vec::new(),
+            pickups: Vec::new(),
+            particles: Vec::new(),
+            mission: Mission {
+                state: MissionState::Idle,
+                pos: spawn,
+                reward: 0,
+                timer: 4.0,
+            },
+            heat: 0.0,
+            no_crime: 0.0,
+            missions_done: 0,
+            kills: 0,
+            time: 0.0,
+            shake: 0.0,
+            joystick: None,
+            pending_action: false,
+            touch_fire: false,
+            pause_request: false,
+            touched_once: false,
+        };
+        let kinds = [CarKind::Sedan, CarKind::Sports, CarKind::Taxi, CarKind::Sedan];
+        let offs = [vec2(90.0, 0.0), vec2(-90.0, 0.0), vec2(0.0, 90.0), vec2(0.0, -90.0)];
+        for (k, o) in kinds.into_iter().zip(offs) {
+            let p = spawn + o;
+            if !game.world.collides_box(p.x, p.y, 40.0, 40.0) {
+                game.vehicles.push(Vehicle::new(p, rand::gen_range(0.0, TAU), k));
             }
-            if p.distance(center) < 128.0 {
-                continue;
-            }
-            if gems.iter().any(|g| g.distance(p) < 64.0) {
-                continue;
-            }
-            gems.push(p);
         }
-        gems
+        for _ in 0..10 {
+            game.spawn_traffic();
+        }
+        for _ in 0..16 {
+            game.spawn_ped();
+        }
+        for _ in 0..12 {
+            game.spawn_pickup(game.world.random_walkable(Some(spawn), 300.0, 2000.0));
+        }
+        game
     }
 
-    pub fn new() -> Self {
-        let world = World::new(rand::gen_range(1, 999_999) as u64);
-        let center = vec2(world.world_w() * 0.5, world.world_h() * 0.5);
-        let gems = Self::make_gems(&world, center);
-
-        let player = Player::new(center);
-
-        let mut enemies = Vec::new();
-        for i in 0..5 {
-            if let Some(pos) = find_spawn_pos(&world, center) {
-                let kind = if i == 4 {
-                    Kind::Spitter
-                } else if rand::gen_range(0.0, 1.0) < 0.2 {
-                    Kind::Elite
-                } else {
-                    Kind::Grunt
-                };
-                enemies.push(Enemy::new(pos, kind));
+    pub fn stars(&self) -> i32 {
+        let t = [1.0, 3.0, 6.0, 10.0, 15.0];
+        let mut s = 0;
+        for (i, th) in t.iter().enumerate() {
+            if self.heat >= *th {
+                s = (i + 1) as i32;
             }
         }
+        s
+    }
 
-        Self {
-            world,
-            player,
-            enemies,
-            gem_total: gems.len(),
-            gems,
-            particles: Vec::new(),
-            projectiles: Vec::new(),
-            pickups: Vec::new(),
-            score: 0,
-            kills: 0,
-            wave: 0,
-            level: 1,
-            spawn_timer: 4.0,
-            shake: 0.0,
-            transition: 0.0,
-            boss_spawned: false,
-            joystick: None,
-            pending_attack: false,
-            touched_once: false,
-        }
+    fn crime(&mut self, points: f32) {
+        self.heat = (self.heat + points).min(20.0);
+        self.no_crime = 0.0;
+    }
+
+    pub fn take_pause(&mut self) -> bool {
+        let p = self.pause_request;
+        self.pause_request = false;
+        p
     }
 
     pub fn handle_touch_frame(&mut self) {
-        let touches_list = touches();
-        if touches_list.is_empty() {
+        self.touch_fire = false;
+        let ts = touches();
+        if ts.is_empty() {
             return;
         }
         self.touched_once = true;
-
+        let w = screen_width();
+        let h = screen_height();
+        let fc = input::fire_btn_center(w, h);
+        let ac = input::action_btn_center(w, h);
+        let pb = input::pause_btn_rect(w, h);
         if let Some((id, _, _)) = self.joystick {
-            if !touches_list.iter().any(|t| t.id == id) {
+            if !ts.iter().any(|t| t.id == id) {
                 self.joystick = None;
             }
         }
-
-        for t in &touches_list {
-            if t.phase == TouchPhase::Started {
-                if self.joystick.is_none() && t.position.x < screen_width() * 0.65 {
-                    self.joystick = Some((t.id, t.position, t.position));
-                } else {
-                    self.pending_attack = true;
+        for t in &ts {
+            let in_fire = (t.position - fc).length() < input::FIRE_BTN_R;
+            let in_action = (t.position - ac).length() < input::ACTION_BTN_R;
+            let in_pause = pb.intersect(Rect::new(t.position.x - 2.0, t.position.y - 2.0, 4.0, 4.0)).is_some();
+            match t.phase {
+                TouchPhase::Started => {
+                    if in_pause {
+                        self.pause_request = true;
+                    } else if in_action {
+                        self.pending_action = true;
+                    } else if t.position.x < w * 0.55 && self.joystick.is_none() {
+                        self.joystick = Some((t.id, t.position, t.position));
+                    }
                 }
-            } else if let Some((id, origin, _)) = self.joystick {
-                if t.id == id {
-                    self.joystick = Some((id, origin, t.position));
+                TouchPhase::Ended => {
+                    if self.joystick.map_or(false, |(id, _, _)| id == t.id) {
+                        self.joystick = None;
+                    }
+                }
+                _ => {
+                    if let Some((id, _, cur)) = self.joystick.as_mut() {
+                        if *id == t.id {
+                            *cur = t.position;
+                        }
+                    }
+                }
+            }
+            if in_fire && t.phase != TouchPhase::Ended {
+                self.touch_fire = true;
+            }
+        }
+    }
+
+    fn build_input(&mut self) -> Input {
+        let mut inp = input::keyboard_input();
+        if let Some((_, anchor, cur)) = self.joystick {
+            let d = cur - anchor;
+            if d.length() > 8.0 {
+                let n = d.normalize_or_zero() * (d.length() / 60.0).min(1.0);
+                inp.dir = n;
+            }
+        }
+        if self.touch_fire {
+            inp.fire = true;
+        }
+        if self.pending_action {
+            inp.action = true;
+            self.pending_action = false;
+        }
+        inp
+    }
+
+    fn spawn_traffic(&mut self) {
+        if let Some((p, angle)) = self.world.random_road_lane(self.player.pos, 700.0, 1400.0) {
+            let kind = match rand::gen_range(0, 10) {
+                0..=2 => CarKind::Taxi,
+                3..=4 => CarKind::Sports,
+                _ => CarKind::Sedan,
+            };
+            let mut v = Vehicle::new(p, angle, kind);
+            let dir = if angle.abs() < 0.1 {
+                0
+            } else if (angle - PI / 2.0).abs() < 0.1 {
+                1
+            } else if (angle - PI).abs() < 0.1 {
+                2
+            } else {
+                3
+            };
+            v.ai = Ai::Traffic {
+                dir,
+                was_inter: false,
+                panic: 0.0,
+            };
+            v.speed = 90.0;
+            self.vehicles.push(v);
+        }
+    }
+
+    fn spawn_ped(&mut self) {
+        let p = self.world.random_walkable(Some(self.player.pos), 400.0, 1200.0);
+        self.peds.push(Ped::new(p));
+    }
+
+    fn spawn_pickup(&mut self, p: Vec2) {
+        let kind = match rand::gen_range(0, 10) {
+            0..=3 => PickupKind::Cash(rand::gen_range(20, 60)),
+            4..=6 => PickupKind::Health,
+            _ => PickupKind::Ammo,
+        };
+        self.pickups.push(Pickup { pos: p, kind, ttl: 40.0 });
+    }
+
+    fn spawn_police(&mut self) {
+        if let Some((p, angle)) = self.world.random_road_lane(self.player.pos, 700.0, 1200.0) {
+            let mut v = Vehicle::new(p, angle, CarKind::Police);
+            v.ai = Ai::Police;
+            self.vehicles.push(v);
+        }
+    }
+
+    fn spawn_foot_cop(&mut self) {
+        let p = self.world.random_walkable(Some(self.player.pos), 450.0, 800.0);
+        self.cops.push(Cop::new(p));
+    }
+
+    fn scare(&mut self, pos: Vec2, radius: f32) {
+        for p in self.peds.iter_mut() {
+            if (p.pos - pos).length() < radius {
+                p.scare(pos);
+            }
+        }
+        for v in self.vehicles.iter_mut() {
+            if let Ai::Traffic { panic, .. } = &mut v.ai {
+                if (v.pos - pos).length() < radius {
+                    *panic = 3.0;
                 }
             }
         }
     }
 
-    pub fn boss_alive(&self) -> bool {
-        self.enemies.iter().any(|e| e.kind == Kind::Boss)
-    }
-
-    pub fn finished(&self) -> bool {
-        self.boss_spawned && !self.boss_alive()
-    }
-
-    fn advance_level(&mut self) {
-        self.level += 1;
-        self.transition = 2.6;
-        self.world = World::new(rand::gen_range(1, 999_999) as u64);
-        let center = vec2(self.world.world_w() * 0.5, self.world.world_h() * 0.5);
-        self.player.pos = center - vec2(self.player.size * 0.5, self.player.size * 0.5);
-        self.enemies.clear();
-        self.projectiles.clear();
-        self.pickups.clear();
-        self.gems = Self::make_gems(&self.world, center);
-        self.gem_total = self.gems.len();
-        self.spawn_timer = 6.0;
-        self.player.hp = self.player.max_hp;
-    }
-
-    fn spawn_boss(&mut self) {
-        self.transition = 2.6;
-        self.boss_spawned = true;
-        if let Some(pos) = find_spawn_pos(&self.world, self.player.center()) {
-            self.enemies.push(Enemy::new(pos, Kind::Boss));
+    fn blood(&mut self, pos: Vec2) {
+        for _ in 0..8 {
+            let a = rand::gen_range(0.0, TAU);
+            let s = rand::gen_range(20.0, 90.0);
+            self.particles.push(Particle {
+                pos,
+                vel: vec2(a.cos(), a.sin()) * s,
+                life: 0.5,
+                max_life: 0.5,
+                size: rand::gen_range(2.0, 4.5),
+                color: color_u8!(150, 20, 20, 255),
+            });
         }
-        for _ in 0..3 {
-            if let Some(pos) = find_spawn_pos(&self.world, self.player.center()) {
-                self.enemies.push(Enemy::new(pos, Kind::Elite));
+    }
+
+    fn sparks(&mut self, pos: Vec2) {
+        for _ in 0..7 {
+            let a = rand::gen_range(0.0, TAU);
+            let s = rand::gen_range(40.0, 160.0);
+            self.particles.push(Particle {
+                pos,
+                vel: vec2(a.cos(), a.sin()) * s,
+                life: 0.3,
+                max_life: 0.3,
+                size: rand::gen_range(1.5, 3.0),
+                color: color_u8!(255, 210, 90, 255),
+            });
+        }
+    }
+
+    fn kill_ped(&mut self, i: usize, by_player: bool) {
+        let pos = self.peds[i].pos;
+        self.blood(pos);
+        if rand::gen_range(0.0, 1.0) < 0.6 {
+            self.pickups.push(Pickup {
+                pos,
+                kind: PickupKind::Cash(rand::gen_range(5, 30)),
+                ttl: 25.0,
+            });
+        }
+        self.peds.remove(i);
+        if by_player {
+            self.kills += 1;
+            self.crime(2.0);
+        }
+        self.scare(pos, 350.0);
+    }
+
+    fn eject_player(&mut self, at: Vec2) {
+        self.player.in_car = None;
+        self.player.pos = at + vec2(0.0, 34.0);
+        if self.world.collides_box(self.player.pos.x, self.player.pos.y, 20.0, 20.0) {
+            self.player.pos = at - vec2(0.0, 34.0);
+        }
+        if self.world.collides_box(self.player.pos.x, self.player.pos.y, 20.0, 20.0) {
+            self.player.pos = at;
+        }
+        self.player.invuln = 1.2;
+    }
+
+    fn remove_vehicle(&mut self, i: usize) {
+        self.vehicles.remove(i);
+        if let Some(c) = self.player.in_car {
+            if c == i {
+                self.player.in_car = None;
+            } else if c > i {
+                self.player.in_car = Some(c - 1);
             }
+        }
+    }
+
+    fn explosion(&mut self, pos: Vec2, by_player: bool) {
+        for _ in 0..26 {
+            let a = rand::gen_range(0.0, TAU);
+            let s = rand::gen_range(40.0, 260.0);
+            let c = if rand::gen_range(0.0, 1.0) < 0.5 {
+                color_u8!(255, 140, 30, 255)
+            } else {
+                color_u8!(90, 90, 95, 255)
+            };
+            self.particles.push(Particle {
+                pos,
+                vel: vec2(a.cos(), a.sin()) * s,
+                life: rand::gen_range(0.4, 0.9),
+                max_life: 0.9,
+                size: rand::gen_range(3.0, 7.0),
+                color: c,
+            });
+        }
+        self.shake = self.shake.max(1.0);
+        self.scare(pos, 600.0);
+        let mut dead_peds = Vec::new();
+        for (i, p) in self.peds.iter().enumerate() {
+            if (p.pos - pos).length() < 130.0 {
+                dead_peds.push(i);
+            }
+        }
+        for (n, i) in dead_peds.into_iter().enumerate() {
+            self.kill_ped(i - n, by_player);
+        }
+        let mut dead_cops = Vec::new();
+        for (i, c) in self.cops.iter().enumerate() {
+            if (c.pos - pos).length() < 130.0 {
+                dead_cops.push(i);
+            }
+        }
+        for (n, i) in dead_cops.into_iter().enumerate() {
+            self.cops.remove(i - n);
+            self.kills += 1;
+        }
+        if self.player.in_car.is_none() {
+            let d = (self.player.pos - pos).length();
+            if d < 140.0 && self.player.invuln <= 0.0 {
+                self.player.hp -= (1.0 - d / 140.0) * 75.0;
+                self.player.invuln = 0.6;
+            }
+        }
+        for v in self.vehicles.iter_mut() {
+            let d = (v.pos - pos).length();
+            if d < 140.0 {
+                v.hp -= (1.0 - d / 140.0) * 70.0;
+            }
+        }
+        if by_player {
+            self.crime(2.0);
         }
     }
 
     pub fn update(&mut self, dt: f32) {
-        let mut input = keyboard_input();
+        self.time += dt;
+        self.no_crime += dt;
+        if self.no_crime > 6.0 {
+            self.heat = (self.heat - dt * 0.35).max(0.0);
+        }
+        let inp = self.build_input();
+        let stars = self.stars();
 
-        if let Some((_, origin, current)) = self.joystick {
-            let delta = current - origin;
-            if delta.length() > 8.0 {
-                input.dir = delta.normalize();
+        if let Some(i) = self.player.in_car {
+            let throttle = -inp.dir.y;
+            let steer = inp.dir.x;
+            let mut handbrake = false;
+            if inp.fire {
+                handbrake = true;
             }
-        }
-        if self.pending_attack {
-            input.attack = true;
-            self.pending_attack = false;
-        }
-
-        self.transition = (self.transition - dt).max(0.0);
-        let player_center = self.player.center();
-        self.player.update(dt, &self.world, &input);
-        self.shake = (self.shake - dt * 3.0).max(0.0);
-
-        if let Some(rect) = self.player.attack_rect() {
-            for enemy in self.enemies.iter_mut() {
-                if enemy.hurt_timer <= 0.0 && enemy.rect().intersect(rect).is_some() {
-                    enemy.hp -= 1;
-                    enemy.hurt_timer = 0.25;
-                    let kb = if enemy.kind == Kind::Boss { 40.0 } else { 240.0 };
-                    enemy.knockback +=
-                        (enemy.center() - self.player.center()).normalize_or_zero() * kb;
-                    burst(
-                        &mut self.particles,
-                        enemy.center(),
-                        Color::new(0.5, 1.0, 0.5, 1.0),
-                        6,
-                    );
-                    self.shake = self.shake.max(0.25);
-                }
+            if handbrake {
+                self.vehicles[i].speed *= (1.0 - 3.0 * dt).max(0.0);
             }
-        }
-
-        for enemy in &mut self.enemies {
-            for (origin, vel) in enemy.update(dt, &self.world, player_center) {
-                self.projectiles.push(Projectile {
-                    pos: origin,
-                    vel,
-                    life: 3.0,
+            let bumped = self.vehicles[i].drive(dt, &self.world, if handbrake { 0.0 } else { throttle }, steer);
+            if bumped {
+                self.shake = self.shake.max(0.4);
+                self.sparks(self.vehicles[i].pos);
+            }
+            if self.vehicles[i].hp < 35.0 && rand::gen_range(0.0, 1.0) < dt * 8.0 {
+                self.particles.push(Particle {
+                    pos: self.vehicles[i].pos,
+                    vel: vec2(0.0, -20.0),
+                    life: 0.7,
+                    max_life: 0.7,
+                    size: 5.0,
+                    color: Color::new(0.3, 0.3, 0.3, 0.6),
                 });
             }
-            let dmg = if enemy.kind == Kind::Boss { 2 } else { 1 };
-            if self.player.invuln <= 0.0 && enemy.rect().intersect(self.player.rect()).is_some() {
-                self.player.hp -= dmg;
-                self.player.invuln = 1.0;
-                self.shake = 0.5;
-                burst(
-                    &mut self.particles,
-                    self.player.center(),
-                    Color::new(1.0, 0.3, 0.3, 1.0),
-                    10,
-                );
+            self.player.pos = self.vehicles[i].pos;
+            self.player.fire_cd = 0.1;
+        } else {
+            self.player.update_foot(dt, &self.world, inp.dir, inp.sprint);
+            if inp.fire && self.player.fire_cd <= 0.0 && self.player.ammo > 0 {
+                let m = self.player.muzzle();
+                let spread = rand::gen_range(-0.03, 0.03);
+                let a = self.player.facing + spread;
+                self.bullets.push(Bullet {
+                    pos: m,
+                    vel: vec2(a.cos(), a.sin()) * 650.0,
+                    ttl: 0.8,
+                    from_player: true,
+                });
+                self.player.fire_cd = 0.22;
+                self.player.ammo -= 1;
+                self.particles.push(Particle {
+                    pos: m,
+                    vel: vec2(0.0, 0.0),
+                    life: 0.08,
+                    max_life: 0.08,
+                    size: 5.0,
+                    color: color_u8!(255, 230, 120, 255),
+                });
+                self.shake = self.shake.max(0.15);
+                self.crime(0.2);
+                self.scare(m, 400.0);
             }
         }
 
-        let dead: Vec<(Vec2, Kind)> = self
-            .enemies
-            .iter()
-            .filter(|e| e.hp <= 0)
-            .map(|e| (e.center(), e.kind))
-            .collect();
-        self.enemies.retain(|e| e.hp > 0);
-        for (c, kind) in dead {
-            self.kills += 1;
-            if kind == Kind::Boss {
-                self.score += 250;
-                for i in 0..3 {
-                    self.pickups.push(Pickup {
-                        pos: c + vec2(i as f32 * 20.0 - 20.0, 0.0),
-                        life: 15.0,
-                    });
+        if inp.action {
+            if let Some(i) = self.player.in_car {
+                let at = self.vehicles[i].pos;
+                let ang = self.vehicles[i].angle;
+                let side = vec2(-(ang - PI / 2.0).cos(), -(ang - PI / 2.0).sin()) * 34.0;
+                self.eject_player(at);
+                if self.world.collides_box(self.player.pos.x, self.player.pos.y, 20.0, 20.0) {
+                    self.player.pos = at - side;
                 }
-                self.shake = 0.8;
+                self.vehicles[i].ai = Ai::None;
             } else {
-                self.score += 10;
-                if rand::gen_range(0.0, 1.0) < 0.18 {
-                    self.pickups.push(Pickup { pos: c, life: 12.0 });
+                let mut best: Option<usize> = None;
+                let mut bd = 65.0;
+                for (i, v) in self.vehicles.iter().enumerate() {
+                    if v.ai == Ai::Police {
+                        continue;
+                    }
+                    let d = (v.pos - self.player.pos).length();
+                    if d < bd {
+                        bd = d;
+                        best = Some(i);
+                    }
+                }
+                if let Some(i) = best {
+                    let was_traffic = matches!(self.vehicles[i].ai, Ai::Traffic { .. });
+                    if was_traffic {
+                        let at = self.vehicles[i].pos + vec2(0.0, 34.0);
+                        let mut p = Ped::new(at);
+                        p.scare(self.player.pos);
+                        self.peds.push(p);
+                        self.crime(1.0);
+                    }
+                    self.vehicles[i].ai = Ai::None;
+                    self.player.in_car = Some(i);
                 }
             }
         }
 
-        for p in &mut self.projectiles {
-            p.pos += p.vel * dt;
-            p.life -= dt;
+        let player_pos = self.player.pos;
+        let in_car = self.player.in_car.is_some();
+
+        for i in 0..self.vehicles.len() {
+            if Some(i) == self.player.in_car {
+                continue;
+            }
+            let ai = self.vehicles[i].ai;
+            match ai {
+                Ai::Traffic { .. } => {
+                    let (mut dir, mut was_inter, mut panic) = match self.vehicles[i].ai {
+                        Ai::Traffic { dir, was_inter, panic } => (dir, was_inter, panic),
+                        _ => (0, false, 0.0),
+                    };
+                    let pos = self.vehicles[i].pos;
+                    let tx = (pos.x / TILE) as usize;
+                    let ty = (pos.y / TILE) as usize;
+                    let inter = world::on_road_x(tx) && world::on_road_y(ty);
+                    if inter && !was_inter {
+                        if rand::gen_range(0.0, 1.0) < 0.4 {
+                            let straight = dir;
+                            let right = (dir + 1) % 4;
+                            let left = (dir + 3) % 4;
+                            let r = rand::gen_range(0.0, 1.0);
+                            let mut cand = if r < 0.55 {
+                                straight
+                            } else if r < 0.8 {
+                                right
+                            } else {
+                                left
+                            };
+                            let ahead = pos + world::dir_vec(cand) * 6.0 * TILE;
+                            if ahead.x < 2.0 * TILE
+                                || ahead.y < 2.0 * TILE
+                                || ahead.x > world::WORLD_W - 2.0 * TILE
+                                || ahead.y > world::WORLD_H - 2.0 * TILE
+                            {
+                                cand = straight;
+                                let ahead2 = pos + world::dir_vec(cand) * 6.0 * TILE;
+                                if ahead2.x < 2.0 * TILE
+                                    || ahead2.y < 2.0 * TILE
+                                    || ahead2.x > world::WORLD_W - 2.0 * TILE
+                                    || ahead2.y > world::WORLD_H - 2.0 * TILE
+                                {
+                                    cand = (cand + 2) % 4;
+                                }
+                            }
+                            dir = cand;
+                        }
+                    }
+                    was_inter = inter;
+                    panic = (panic - dt).max(0.0);
+                    self.vehicles[i].ai = Ai::Traffic { dir, was_inter, panic };
+
+                    let base_x = (tx / world::BLOCK) * world::BLOCK;
+                    let base_y = (ty / world::BLOCK) * world::BLOCK;
+                    let (target_angle, lane_coord, horiz) = match dir {
+                        0 => (0.0, (base_y + 1) as f32 * TILE + TILE * 0.5, true),
+                        1 => (PI / 2.0, base_x as f32 * TILE + TILE * 0.5, false),
+                        2 => (PI, base_y as f32 * TILE + TILE * 0.5, true),
+                        _ => (-PI / 2.0, (base_x + 1) as f32 * TILE + TILE * 0.5, false),
+                    };
+                    let sign = [1.0, -1.0, -1.0, 1.0][dir as usize];
+                    let lat = if horiz {
+                        (lane_coord - pos.y) * sign
+                    } else {
+                        (lane_coord - pos.x) * sign
+                    };
+                    let heading = wrap_angle(target_angle - self.vehicles[i].angle);
+                    let steer = ((heading * 2.0).clamp(-1.2, 1.2) + (lat * 0.04).clamp(-0.7, 0.7)).clamp(-1.5, 1.5);
+                    let f = self.vehicles[i].forward();
+                    let probe = pos + f * (50.0 + self.vehicles[i].speed.abs() * 0.25);
+                    let mut throttle = if panic > 0.0 { 1.0 } else { 0.42 };
+                    if self.vehicles[i].speed.abs() > 120.0 {
+                        throttle = 0.0;
+                    }
+                    for (j, ov) in self.vehicles.iter().enumerate() {
+                        if j != i && (ov.pos - probe).length() < 42.0 {
+                            throttle = -1.0;
+                        }
+                    }
+                    if !in_car && (player_pos - probe).length() < 34.0 {
+                        throttle = -1.0;
+                    }
+                    for p in self.peds.iter() {
+                        if (p.pos - probe).length() < 30.0 {
+                            throttle = -1.0;
+                        }
+                    }
+                    for c in self.cops.iter() {
+                        if (c.pos - probe).length() < 30.0 {
+                            throttle = -1.0;
+                        }
+                    }
+                    if self.vehicles[i].drive(dt, &self.world, throttle, steer) {
+                        self.sparks(self.vehicles[i].pos);
+                    }
+                }
+                Ai::Police => {
+                    let pos = self.vehicles[i].pos;
+                    let to = player_pos - pos;
+                    let dist = to.length();
+                    let desired = to.y.atan2(to.x);
+                    let steer = (wrap_angle(desired - self.vehicles[i].angle) * 2.5).clamp(-1.4, 1.4);
+                    let throttle = if dist < 90.0 { 0.15 } else { 1.0 };
+                    self.vehicles[i].siren += dt;
+                    self.vehicles[i].fire_timer -= dt;
+                    if dist < 340.0 && self.vehicles[i].fire_timer <= 0.0 {
+                        let a = desired + rand::gen_range(-0.15, 0.15);
+                        self.bullets.push(Bullet {
+                            pos: pos + vec2(a.cos(), a.sin()) * 24.0,
+                            vel: vec2(a.cos(), a.sin()) * 650.0,
+                            ttl: 0.9,
+                            from_player: false,
+                        });
+                        self.vehicles[i].fire_timer = (1.1 - stars as f32 * 0.12).max(0.45);
+                    }
+                    if self.vehicles[i].drive(dt, &self.world, throttle, steer) {
+                        self.sparks(self.vehicles[i].pos);
+                    }
+                }
+                Ai::None => {
+                    if self.vehicles[i].speed.abs() > 1.0 {
+                        if self.vehicles[i].drive(dt, &self.world, 0.0, 0.0) {
+                            self.sparks(self.vehicles[i].pos);
+                        }
+                    }
+                }
+            }
         }
-        self.projectiles.retain(|p| {
-            p.life > 0.0 && !self.world.collides(p.pos.x - 5.0, p.pos.y - 5.0, 10.0, 10.0)
-        });
-        if self.player.invuln <= 0.0 {
-            let pr = self.player.rect();
-            let hit = self.projectiles.iter().position(|p| {
-                Rect::new(p.pos.x - 5.0, p.pos.y - 5.0, 10.0, 10.0)
-                    .intersect(pr)
-                    .is_some()
-            });
-            if let Some(i) = hit {
-                let pos = self.projectiles[i].pos;
-                self.projectiles.remove(i);
-                self.player.hp -= 1;
-                self.player.invuln = 1.0;
-                self.shake = self.shake.max(0.4);
-                burst(&mut self.particles, pos, Color::new(1.0, 0.45, 0.2, 1.0), 8);
+
+        for i in 0..self.vehicles.len() {
+            for j in (i + 1)..self.vehicles.len() {
+                let d = self.vehicles[j].pos - self.vehicles[i].pos;
+                let dist = d.length();
+                if dist < 38.0 && dist > 0.01 {
+                    let push = d / dist * (38.0 - dist) * 0.5;
+                    self.vehicles[i].pos -= push;
+                    self.vehicles[j].pos += push;
+                    let rel = (self.vehicles[i].speed - self.vehicles[j].speed).abs();
+                    if rel > 60.0 {
+                        self.vehicles[i].hp -= rel * 0.03;
+                        self.vehicles[j].hp -= rel * 0.03;
+                        self.sparks((self.vehicles[i].pos + self.vehicles[j].pos) * 0.5);
+                        if Some(i) == self.player.in_car || Some(j) == self.player.in_car {
+                            self.shake = self.shake.max(0.5);
+                        }
+                    }
+                    self.vehicles[i].speed *= 0.6;
+                    self.vehicles[j].speed *= 0.6;
+                }
             }
         }
 
         let mut i = 0;
-        while i < self.gems.len() {
-            let g = self.gems[i];
-            if g.distance(self.player.center()) < 30.0 {
-                self.gems.remove(i);
-                self.score += 50;
-                self.shake = self.shake.max(0.2);
-                self.player.hp = (self.player.hp + 1).min(self.player.max_hp);
-                burst(&mut self.particles, g, Color::new(0.3, 1.0, 1.0, 1.0), 16);
-            } else {
-                i += 1;
-            }
-        }
-
-        for p in &mut self.pickups {
-            p.life -= dt;
-        }
-        self.pickups.retain(|p| p.life > 0.0);
-        let mut i = 0;
-        while i < self.pickups.len() {
-            let pu = self.pickups[i].pos;
-            if pu.distance(self.player.center()) < 26.0 {
-                self.pickups.remove(i);
-                self.player.hp = (self.player.hp + 1).min(self.player.max_hp);
-                self.score += 5;
-                burst(&mut self.particles, pu, Color::new(1.0, 0.4, 0.5, 1.0), 10);
-            } else {
-                i += 1;
-            }
-        }
-
-        self.spawn_timer -= dt;
-        if self.spawn_timer <= 0.0 {
-            let interval = match self.level {
-                1 => 9.0,
-                2 => 7.5,
-                _ => 6.5,
-            };
-            self.spawn_timer = interval;
-            self.wave += 1;
-            let count = (2 + self.wave / 2).min(6);
-            let spitter_chance = 0.15 + self.level as f32 * 0.05;
-            let elite_chance =
-                (0.10 + self.wave as f32 * 0.03 + self.level as f32 * 0.02).min(0.5);
-            for _ in 0..count {
-                if self.enemies.len() >= MAX_ENEMIES {
+        while i < self.peds.len() {
+            self.peds[i].update(dt, &self.world);
+            let mut killer: Option<usize> = None;
+            for (vi, v) in self.vehicles.iter().enumerate() {
+                if v.speed.abs() > 70.0 && (v.pos - self.peds[i].pos).length() < 26.0 {
+                    killer = Some(vi);
                     break;
                 }
-                if let Some(pos) = find_spawn_pos(&self.world, self.player.center()) {
-                    let r = rand::gen_range(0.0, 1.0);
-                    let kind = if r < spitter_chance {
-                        Kind::Spitter
-                    } else if r < spitter_chance + elite_chance {
-                        Kind::Elite
-                    } else {
-                        Kind::Grunt
-                    };
-                    self.enemies.push(Enemy::new(pos, kind));
+            }
+            if let Some(vi) = killer {
+                let by_player = Some(vi) == self.player.in_car;
+                self.kill_ped(i, by_player);
+            } else {
+                i += 1;
+            }
+        }
+
+        if !in_car {
+            let mut hit: Option<(Vec2, f32)> = None;
+            for v in self.vehicles.iter() {
+                if v.speed.abs() > 60.0 && (v.pos - self.player.pos).length() < 26.0 && self.player.invuln <= 0.0 {
+                    hit = Some((self.player.pos, v.speed.abs() * 0.25));
+                    break;
+                }
+            }
+            if let Some((pos, dmg)) = hit {
+                self.player.hp -= dmg.min(45.0);
+                self.player.invuln = 0.7;
+                self.player.pos += vec2(0.0, 30.0);
+                self.shake = self.shake.max(0.5);
+                self.blood(pos);
+            }
+        }
+
+        let mut i = 0;
+        while i < self.bullets.len() {
+            let vel = self.bullets[i].vel;
+            self.bullets[i].pos += vel * dt;
+            self.bullets[i].ttl -= dt;
+            let b = self.bullets[i];
+            let mut remove = b.ttl <= 0.0 || self.world.solid_px(b.pos.x, b.pos.y);
+            if remove {
+                self.sparks(b.pos);
+            }
+            if !remove && b.from_player {
+                let mut j = 0;
+                while j < self.peds.len() {
+                    if (self.peds[j].pos - b.pos).length() < 11.0 {
+                        self.kill_ped(j, true);
+                        remove = true;
+                        break;
+                    }
+                    j += 1;
+                }
+            }
+            if !remove && b.from_player {
+                let mut j = 0;
+                while j < self.cops.len() {
+                    if (self.cops[j].pos - b.pos).length() < 12.0 {
+                        self.cops[j].hp -= 34.0;
+                        if self.cops[j].hp <= 0.0 {
+                            self.blood(b.pos);
+                            if rand::gen_range(0.0, 1.0) < 0.7 {
+                                self.pickups.push(Pickup { pos: self.cops[j].pos, kind: PickupKind::Ammo, ttl: 25.0 });
+                            }
+                            if rand::gen_range(0.0, 1.0) < 0.4 {
+                                self.pickups.push(Pickup { pos: self.cops[j].pos + vec2(10.0, 0.0), kind: PickupKind::Cash(40), ttl: 25.0 });
+                            }
+                            self.cops.remove(j);
+                            self.kills += 1;
+                            self.crime(3.0);
+                        }
+                        remove = true;
+                        break;
+                    }
+                    j += 1;
+                }
+            }
+            if !remove && b.from_player {
+                for (j, v) in self.vehicles.iter().enumerate() {
+                    if Some(j) == self.player.in_car {
+                        continue;
+                    }
+                    if (v.pos - b.pos).length() < 22.0 {
+                        remove = true;
+                        break;
+                    }
+                }
+                if remove {
+                    if let Some(j) = self.vehicles.iter().position(|v| (v.pos - b.pos).length() < 22.0) {
+                        let was_police = self.vehicles[j].kind == CarKind::Police;
+                        self.vehicles[j].hp -= 8.0;
+                        self.sparks(b.pos);
+                        if was_police && self.vehicles[j].hp <= 0.0 {
+                            self.crime(3.0);
+                        }
+                    }
+                }
+            }
+            if !remove && !b.from_player && !in_car && self.player.invuln <= 0.0 {
+                if (self.player.pos - b.pos).length() < 11.0 {
+                    self.player.hp -= 8.0;
+                    self.player.invuln = 0.35;
+                    self.blood(self.player.pos);
+                    self.shake = self.shake.max(0.3);
+                    remove = true;
+                }
+            }
+            if remove {
+                self.bullets.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+
+        let mut i = 0;
+        while i < self.cops.len() {
+            self.cops[i].update(dt, &self.world, player_pos);
+            if self.cops[i].fire_timer <= 0.0 && (self.cops[i].pos - player_pos).length() < 380.0 {
+                let to = player_pos - self.cops[i].pos;
+                let a = to.y.atan2(to.x) + rand::gen_range(-0.12, 0.12);
+                self.bullets.push(Bullet {
+                    pos: self.cops[i].pos,
+                    vel: vec2(a.cos(), a.sin()) * 650.0,
+                    ttl: 0.9,
+                    from_player: false,
+                });
+                self.cops[i].fire_timer = 1.0;
+            }
+            i += 1;
+        }
+
+        let dead_vehicles: Vec<usize> = self
+            .vehicles
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| v.hp <= 0.0)
+            .map(|(i, _)| i)
+            .collect();
+        for &i in dead_vehicles.iter().rev() {
+            let pos = self.vehicles[i].pos;
+            let police = self.vehicles[i].kind == CarKind::Police;
+            if Some(i) == self.player.in_car {
+                self.eject_player(pos);
+                self.player.hp -= 65.0;
+            }
+            self.explosion(pos, true);
+            if police {
+                self.crime(2.0);
+            }
+            self.remove_vehicle(i);
+        }
+
+        let mut i = 0;
+        while i < self.pickups.len() {
+            self.pickups[i].ttl -= dt;
+            let kind = self.pickups[i].kind;
+            if (self.pickups[i].pos - player_pos).length() < 26.0 {
+                match kind {
+                    PickupKind::Cash(n) => self.player.money += n,
+                    PickupKind::Health => self.player.hp = (self.player.hp + 35.0).min(100.0),
+                    PickupKind::Ammo => self.player.ammo += 30,
+                }
+                self.particles.push(Particle {
+                    pos: self.pickups[i].pos,
+                    vel: vec2(0.0, -30.0),
+                    life: 0.4,
+                    max_life: 0.4,
+                    size: 4.0,
+                    color: color_u8!(255, 255, 180, 255),
+                });
+                self.pickups.remove(i);
+            } else if self.pickups[i].ttl <= 0.0 {
+                self.pickups.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+
+        match self.mission.state {
+            MissionState::Idle => {
+                self.mission.timer -= dt;
+                if self.mission.timer <= 0.0 {
+                    self.mission.pos = self.world.random_walkable(Some(player_pos), 500.0, 1400.0);
+                    self.mission.state = MissionState::Go;
+                }
+            }
+            MissionState::Go => {
+                if (self.mission.pos - player_pos).length() < 45.0 {
+                    self.mission.pos = self.world.random_walkable(Some(player_pos), 500.0, 1400.0);
+                    self.mission.reward = 350 + rand::gen_range(0, 200);
+                    self.mission.state = MissionState::Return;
+                }
+            }
+            MissionState::Return => {
+                if (self.mission.pos - player_pos).length() < 45.0 {
+                    self.player.money += self.mission.reward;
+                    self.missions_done += 1;
+                    self.mission.state = MissionState::Idle;
+                    self.mission.timer = 8.0;
                 }
             }
         }
 
-        if self.gems.is_empty() {
-            if self.level < MAX_LEVEL {
-                if self.transition <= 0.0 {
-                    self.advance_level();
-                }
-            } else if !self.boss_spawned {
-                self.spawn_boss();
+        let stars = self.stars();
+        let police_count = self.vehicles.iter().filter(|v| v.ai == Ai::Police).count();
+        if police_count < (stars as usize).min(MAX_COP_CARS) {
+            self.spawn_police();
+        }
+        if stars >= 3 && self.cops.len() < ((stars - 2) as usize).min(MAX_COPS) && rand::gen_range(0.0, 1.0) < dt * 0.5 {
+            self.spawn_foot_cop();
+        }
+
+        let mut i = self.vehicles.len();
+        while i > 0 {
+            i -= 1;
+            if Some(i) == self.player.in_car {
+                continue;
+            }
+            let d = (self.vehicles[i].pos - player_pos).length();
+            let is_traffic = matches!(self.vehicles[i].ai, Ai::Traffic { .. });
+            if (is_traffic && d > 1800.0) || (self.vehicles[i].ai == Ai::None && d > 2400.0) {
+                self.remove_vehicle(i);
+            }
+        }
+        let traffic_count = self.vehicles.iter().filter(|v| matches!(v.ai, Ai::Traffic { .. })).count();
+        if traffic_count < STEP_CARS {
+            self.spawn_traffic();
+        }
+        let mut i = self.peds.len();
+        while i > 0 {
+            i -= 1;
+            if (self.peds[i].pos - player_pos).length() > 1600.0 {
+                self.peds.remove(i);
+            }
+        }
+        if self.peds.len() < STEP_PEDS {
+            self.spawn_ped();
+        }
+        let mut i = self.cops.len();
+        while i > 0 {
+            i -= 1;
+            if (self.cops[i].pos - player_pos).length() > 1500.0 {
+                self.cops.remove(i);
             }
         }
 
-        for p in &mut self.particles {
+        for p in self.particles.iter_mut() {
             p.pos += p.vel * dt;
-            p.vel *= 0.92;
+            p.vel *= 1.0 - 2.0 * dt;
             p.life -= dt;
         }
         self.particles.retain(|p| p.life > 0.0);
+        self.shake = (self.shake - dt * 2.5).max(0.0);
     }
 
     fn camera(&self) -> Camera2D {
         let vw = screen_width();
         let vh = screen_height();
-        let mut target = self.player.center();
-
-        if self.shake > 0.0 {
-            let s = self.shake * 10.0;
-            target += vec2(rand::gen_range(-s, s), rand::gen_range(-s, s));
+        let mut z = 2.0;
+        if let Some(i) = self.player.in_car {
+            z = 2.0 - (self.vehicles[i].speed.abs() / 330.0 * 0.4).min(0.4);
         }
-
-        let ww = self.world.world_w();
-        let wh = self.world.world_h();
-        if ww > vw {
-            target.x = target.x.clamp(vw * 0.5, ww - vw * 0.5);
-        } else {
-            target.x = ww * 0.5;
-        }
-        if wh > vh {
-            target.y = target.y.clamp(vh * 0.5, wh - vh * 0.5);
-        } else {
-            target.y = wh * 0.5;
-        }
-
+        let zoom = vec2(z / vw, -z / vh);
+        let half_w = vw / z;
+        let half_h = vh / z;
+        let mut target = self.player.pos;
+        target.x = target.x.clamp(half_w, world::WORLD_W - half_w);
+        target.y = target.y.clamp(half_h, world::WORLD_H - half_h);
+        let sx = (rand::gen_range(-1.0, 1.0)) * self.shake * 6.0;
+        let sy = (rand::gen_range(-1.0, 1.0)) * self.shake * 6.0;
         Camera2D {
-            zoom: vec2(2.0 / vw, -2.0 / vh),
-            target,
+            zoom,
+            target: target + vec2(sx, sy),
             ..Default::default()
         }
     }
 
     pub fn draw(&self) {
-        set_camera(&self.camera());
-        clear_background(Color::new(0.10, 0.12, 0.18, 1.0));
+        let cam = self.camera();
+        set_camera(&cam);
+        clear_background(color_u8!(28, 28, 32, 255));
+        let vw = screen_width();
+        let vh = screen_height();
+        let z = cam.zoom.x * vw;
+        let view = Rect::new(
+            cam.target.x - vw / z,
+            cam.target.y - vh / z,
+            2.0 * vw / z,
+            2.0 * vh / z,
+        );
+        self.world.draw(view);
 
-        self.world.draw();
-
-        let t = get_time() as f32;
-        for g in &self.gems {
-            let pulse = (t * 3.0 + g.x * 0.01).sin() * 0.5 + 0.5;
-            draw_poly(g.x, g.y, 4, 13.0 + pulse * 2.0, 45.0, Color::new(0.25, 0.9, 0.95, 0.25));
-            draw_poly(g.x, g.y, 4, 9.0 + pulse * 2.0, 45.0, Color::new(0.25, 0.9, 0.95, 1.0));
-            draw_poly(g.x, g.y, 4, 4.5 + pulse, 45.0, Color::new(0.8, 1.0, 1.0, 0.9));
+        let pulse = (self.time * 4.0).sin() * 0.5 + 0.5;
+        match self.mission.state {
+            MissionState::Go => {
+                draw_circle(self.mission.pos.x, self.mission.pos.y, 30.0 + pulse * 6.0, Color::new(1.0, 0.9, 0.2, 0.25));
+                draw_circle_lines(self.mission.pos.x, self.mission.pos.y, 30.0 + pulse * 6.0, 3.0, color_u8!(255, 220, 40, 255));
+            }
+            MissionState::Return => {
+                draw_circle(self.mission.pos.x, self.mission.pos.y, 30.0 + pulse * 6.0, Color::new(0.2, 0.9, 0.9, 0.25));
+                draw_circle_lines(self.mission.pos.x, self.mission.pos.y, 30.0 + pulse * 6.0, 3.0, color_u8!(40, 220, 220, 255));
+            }
+            _ => {}
         }
 
-        for pu in &self.pickups {
-            let blink = pu.life < 3.0 && ((pu.life * 8.0) as i32 % 2 == 0);
-            if !blink {
-                let pulse = (t * 4.0).sin() * 0.5 + 0.5;
-                draw_heart_shape(pu.pos.x, pu.pos.y, 9.0 + pulse * 2.0);
+        for p in &self.pickups {
+            match p.kind {
+                PickupKind::Cash(n) => {
+                    draw_rectangle(p.pos.x - 7.0, p.pos.y - 4.0, 14.0, 8.0, color_u8!(60, 160, 60, 255));
+                    draw_text(&format!("${}", n), p.pos.x - 7.0, p.pos.y - 8.0, 12.0, color_u8!(120, 230, 120, 255));
+                }
+                PickupKind::Health => {
+                    draw_rectangle(p.pos.x - 7.0, p.pos.y - 7.0, 14.0, 14.0, color_u8!(240, 240, 240, 255));
+                    draw_rectangle(p.pos.x - 2.0, p.pos.y - 5.0, 4.0, 10.0, color_u8!(220, 50, 50, 255));
+                    draw_rectangle(p.pos.x - 5.0, p.pos.y - 2.0, 10.0, 4.0, color_u8!(220, 50, 50, 255));
+                }
+                PickupKind::Ammo => {
+                    draw_rectangle(p.pos.x - 7.0, p.pos.y - 5.0, 14.0, 10.0, color_u8!(80, 80, 90, 255));
+                    draw_rectangle(p.pos.x - 5.0, p.pos.y - 2.0, 10.0, 3.0, color_u8!(255, 200, 60, 255));
+                }
             }
         }
 
-        for enemy in &self.enemies {
-            enemy.draw();
+        for p in &self.peds {
+            p.draw();
+        }
+        for c in &self.cops {
+            c.draw();
+        }
+        for v in &self.vehicles {
+            v.draw();
         }
         self.player.draw();
 
-        for p in &self.projectiles {
-            draw_circle(p.pos.x, p.pos.y, 7.0, Color::new(1.0, 0.35, 0.15, 0.25));
-            draw_circle(p.pos.x, p.pos.y, 4.5, Color::new(1.0, 0.6, 0.2, 1.0));
-            draw_circle(p.pos.x, p.pos.y, 2.2, Color::new(1.0, 0.95, 0.8, 1.0));
+        for b in &self.bullets {
+            let dir = b.vel.normalize_or_zero();
+            let c = if b.from_player {
+                color_u8!(255, 230, 120, 255)
+            } else {
+                color_u8!(255, 90, 90, 255)
+            };
+            draw_line(b.pos.x - dir.x * 4.0, b.pos.y - dir.y * 4.0, b.pos.x + dir.x * 4.0, b.pos.y + dir.y * 4.0, 2.5, c);
         }
 
         for p in &self.particles {
             let a = (p.life / p.max_life).clamp(0.0, 1.0);
-            draw_circle(
-                p.pos.x,
-                p.pos.y,
-                p.size * a,
-                Color::new(p.color.r, p.color.g, p.color.b, a),
-            );
+            draw_circle(p.pos.x, p.pos.y, p.size * a, Color::new(p.color.r, p.color.g, p.color.b, p.color.a * a));
         }
 
         set_default_camera();

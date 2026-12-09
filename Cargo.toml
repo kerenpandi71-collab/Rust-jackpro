@@ -2,7 +2,7 @@
 name = "rustjackpro"
 version = "0.1.0"
 edition = "2021"
-description = "Rust JackPro - game petualangan 2D 60 FPS, full Rust"
+description = "GTA JackPro City - open world 2D 60 FPS, full Rust"
 
 [dependencies]
 macroquad = "0.4"
@@ -16,7 +16,7 @@ lto = true
 
 [package.metadata.android]
 package_name = "com.kerenpandi71.rustjackpro"
-label = "Rust JackPro"
+label = "GTA JackPro City"
 fullscreen = true
 min_sdk_version = 24
 build_targets = ["aarch64-linux-android"]

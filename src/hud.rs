@@ -1,244 +1,231 @@
 use macroquad::prelude::*;
 
-use crate::enemy::Kind;
-use crate::game::Game;
+use crate::game::{Game, MissionState};
+use crate::input;
+use crate::world::{BLOCK, TILE, WORLD_W};
 
-pub fn draw(game: &Game, fps: i32, best: i32) {
-    set_default_camera();
-
-    for i in 0..game.player.max_hp {
-        draw_heart(16.0 + i as f32 * 30.0, 16.0, 14.0, i < game.player.hp);
-    }
-
-    draw_rectangle(12.0, 44.0, 210.0, 112.0, Color::new(0.0, 0.0, 0.0, 0.45));
-    draw_text(&format!("Skor: {}", game.score), 24.0, 68.0, 24.0, WHITE);
-    draw_text(
-        &format!("Permata: {}/{}", game.gem_total - game.gems.len(), game.gem_total),
-        24.0,
-        94.0,
-        22.0,
-        Color::new(0.4, 0.95, 1.0, 1.0),
-    );
-    draw_text(
-        &format!("Musuh dikalahkan: {}", game.kills),
-        24.0,
-        118.0,
-        20.0,
-        Color::new(0.9, 0.9, 0.9, 0.9),
-    );
-    draw_text(
-        &format!("Rekor: {}", best),
-        24.0,
-        142.0,
-        20.0,
-        Color::new(1.0, 0.85, 0.35, 0.95),
-    );
-
-    draw_text(
-        &format!("Level {}/3", game.level),
-        screen_width() - 190.0,
-        40.0,
-        26.0,
-        Color::new(0.55, 0.95, 0.6, 1.0),
-    );
-    draw_text(
-        &format!("Gelombang {}", game.wave),
-        screen_width() - 190.0,
-        68.0,
-        22.0,
-        Color::new(1.0, 0.8, 0.4, 1.0),
-    );
-
-    let ready = game.player.dash_cooldown <= 0.0;
-    let w = if ready {
-        100.0
+fn star(x: f32, y: f32, r: f32, filled: bool) {
+    let col = if filled {
+        color_u8!(255, 200, 40, 255)
     } else {
-        100.0 * (1.0 - (game.player.dash_cooldown / 0.8).clamp(0.0, 1.0))
+        Color::new(0.15, 0.15, 0.18, 0.8)
     };
-    draw_rectangle(screen_width() - 190.0, 80.0, 100.0, 12.0, Color::new(0.0, 0.0, 0.0, 0.5));
-    draw_rectangle(
-        screen_width() - 190.0,
-        80.0,
-        w,
-        12.0,
-        if ready {
-            Color::new(0.3, 0.9, 1.0, 1.0)
-        } else {
-            Color::new(0.5, 0.5, 0.6, 1.0)
-        },
-    );
-    draw_text("Dash", screen_width() - 190.0, 110.0, 18.0, Color::new(0.8, 0.8, 0.8, 0.9));
-
-    draw_text(
-        &format!("FPS: {}", fps),
-        screen_width() - 110.0,
-        screen_height() - 16.0,
-        20.0,
-        Color::new(0.6, 1.0, 0.6, 0.8),
-    );
-
-    draw_boss_bar(game);
-    draw_minimap(game);
-
-    if let Some((_, origin, current)) = game.joystick {
-        draw_circle(origin.x, origin.y, 56.0, Color::new(1.0, 1.0, 1.0, 0.12));
-        draw_circle_lines(origin.x, origin.y, 56.0, 2.0, Color::new(1.0, 1.0, 1.0, 0.35));
-        let mut delta = current - origin;
-        if delta.length() > 56.0 {
-            delta = delta.normalize() * 56.0;
-        }
-        draw_circle(origin.x + delta.x, origin.y + delta.y, 24.0, Color::new(1.0, 1.0, 1.0, 0.35));
+    for i in 0..10 {
+        let a0 = i as f32 * std::f32::consts::PI / 5.0 - std::f32::consts::FRAC_PI_2;
+        let a1 = (i + 1) as f32 * std::f32::consts::PI / 5.0 - std::f32::consts::FRAC_PI_2;
+        let rr0 = if i % 2 == 0 { r } else { r * 0.45 };
+        let rr1 = if (i + 1) % 2 == 0 { r } else { r * 0.45 };
+        let p0 = vec2(x + a0.cos() * rr0, y + a0.sin() * rr0);
+        let p1 = vec2(x + a1.cos() * rr1, y + a1.sin() * rr1);
+        draw_triangle(vec2(x, y), p0, p1, col);
     }
+}
+
+pub fn draw(game: &Game, best: i32) {
+    set_default_camera();
+    let w = screen_width();
+    let h = screen_height();
+    let stars = game.stars();
+
+    draw_rectangle(10.0, 10.0, 200.0, 64.0, Color::new(0.0, 0.0, 0.0, 0.45));
+    draw_rectangle(14.0, 16.0, 180.0, 14.0, Color::new(0.1, 0.1, 0.1, 0.8));
+    let hp_pct = (game.player.hp / 100.0).clamp(0.0, 1.0);
+    let hp_col = if hp_pct > 0.5 {
+        color_u8!(80, 200, 80, 255)
+    } else if hp_pct > 0.25 {
+        color_u8!(230, 180, 40, 255)
+    } else {
+        color_u8!(220, 60, 50, 255)
+    };
+    draw_rectangle(14.0, 16.0, 180.0 * hp_pct, 14.0, hp_col);
+    draw_text(&format!("Pistol x{}", game.player.ammo), 14.0, 50.0, 22.0, WHITE);
+    draw_text(
+        &format!("Rekor ${}", best),
+        14.0,
+        70.0,
+        18.0,
+        color_u8!(200, 200, 210, 255),
+    );
+
+    let money = format!("${}", game.player.money);
+    let mw = measure_text(&money, None, 30, 1.0).width;
+    draw_text(&money, w - mw - 16.0, 36.0, 30.0, color_u8!(120, 230, 120, 255));
+    for i in 0..5 {
+        star(w - 16.0 - (4 - i) as f32 * 30.0, 62.0, 12.0, i < stars);
+    }
+
+    let flash = (game.time * 3.0) as i32 % 2 == 0;
+    if stars > 0 && flash {
+        let t = format!("DICARI! {} POLISI", stars);
+        let tw = measure_text(&t, None, 24, 1.0).width;
+        draw_text(&t, w * 0.5 - tw * 0.5, 36.0, 24.0, color_u8!(255, 70, 70, 255));
+    }
+
+    let mission_text = match game.mission.state {
+        MissionState::Idle => {
+            if game.mission.timer > 0.0 {
+                format!("Misi berikutnya dalam {:.0}s", game.mission.timer)
+            } else {
+                "Misi kurir: tunggu paket...".to_string()
+            }
+        }
+        MissionState::Go => {
+            let d = ((game.mission.pos - game.player.pos).length() / 10.0) as i32;
+            format!("MISI: Ambil paket ({}m)", d)
+        }
+        MissionState::Return => {
+            let d = ((game.mission.pos - game.player.pos).length() / 10.0) as i32;
+            format!("MISI: Antar paket ({}m)  +${}", d, game.mission.reward)
+        }
+    };
+    let tw = measure_text(&mission_text, None, 20, 1.0).width;
+    draw_text(&mission_text, w * 0.5 - tw * 0.5, 62.0, 20.0, color_u8!(255, 220, 120, 255));
+
+    let mm = 150.0;
+    let mx = 14.0;
+    let my = h - mm - 14.0;
+    let scale = mm / WORLD_W;
+    draw_rectangle(mx - 2.0, my - 2.0, mm + 4.0, mm + 4.0, Color::new(0.0, 0.0, 0.0, 0.5));
+    draw_rectangle(mx, my, mm, mm, color_u8!(40, 42, 48, 255));
+    let road_w = 2.0 * TILE * scale;
+    for i in 0..(WORLD_W as usize / BLOCK + 1) {
+        let x = mx + i as f32 * BLOCK as f32 * TILE * scale;
+        if x <= mx + mm {
+            draw_rectangle(x, my, road_w, mm, color_u8!(75, 75, 85, 255));
+        }
+        let y = my + i as f32 * BLOCK as f32 * TILE * scale;
+        if y <= my + mm {
+            draw_rectangle(mx, y, mm, road_w, color_u8!(75, 75, 85, 255));
+        }
+    }
+    for c in &game.cops {
+        draw_circle(mx + c.pos.x * scale, my + c.pos.y * scale, 2.0, color_u8!(255, 70, 70, 255));
+    }
+    for v in &game.vehicles {
+        if v.ai == crate::vehicle::Ai::Police {
+            draw_circle(mx + v.pos.x * scale, my + v.pos.y * scale, 2.5, color_u8!(60, 100, 255, 255));
+        }
+    }
+    match game.mission.state {
+        MissionState::Go => draw_circle(mx + game.mission.pos.x * scale, my + game.mission.pos.y * scale, 3.0, color_u8!(255, 220, 40, 255)),
+        MissionState::Return => draw_circle(mx + game.mission.pos.x * scale, my + game.mission.pos.y * scale, 3.0, color_u8!(40, 220, 220, 255)),
+        _ => {}
+    }
+    draw_circle(mx + game.player.pos.x * scale, my + game.player.pos.y * scale, 3.0, WHITE);
+
+    let fps = format!("{} FPS", get_fps());
+    draw_text(&fps, w - 70.0, h - 12.0, 18.0, Color::new(1.0, 1.0, 1.0, 0.5));
 
     if game.touched_once {
-        let hint = "Kiri layar: joystick gerak  |  Ketuk kanan: serang";
-        let d = measure_text(hint, None, 18, 1.0);
-        draw_text(
-            hint,
-            screen_width() / 2.0 - d.width / 2.0,
-            screen_height() - 12.0,
-            18.0,
-            Color::new(1.0, 1.0, 1.0, 0.45),
-        );
+        let fc = input::fire_btn_center(w, h);
+        draw_circle(fc.x, fc.y, input::FIRE_BTN_R, Color::new(1.0, 1.0, 1.0, 0.12));
+        draw_circle_lines(fc.x, fc.y, input::FIRE_BTN_R, 2.0, Color::new(1.0, 1.0, 1.0, 0.35));
+        let ft = "TEMBAK";
+        let ftw = measure_text(ft, None, 16, 1.0).width;
+        draw_text(ft, fc.x - ftw * 0.5, fc.y + 5.0, 16.0, Color::new(1.0, 1.0, 1.0, 0.7));
+        let ac = input::action_btn_center(w, h);
+        draw_circle(ac.x, ac.y, input::ACTION_BTN_R, Color::new(1.0, 1.0, 1.0, 0.12));
+        draw_circle_lines(ac.x, ac.y, input::ACTION_BTN_R, 2.0, Color::new(1.0, 1.0, 1.0, 0.35));
+        let at = if game.player.in_car.is_some() { "TURUN" } else { "MASUK" };
+        let atw = measure_text(at, None, 14, 1.0).width;
+        draw_text(at, ac.x - atw * 0.5, ac.y + 4.0, 14.0, Color::new(1.0, 1.0, 1.0, 0.7));
+        let pb = input::pause_btn_rect(w, h);
+        draw_rectangle(pb.x, pb.y, pb.w, pb.h, Color::new(0.0, 0.0, 0.0, 0.4));
+        draw_text("II", pb.x + 13.0, pb.y + 28.0, 22.0, Color::new(1.0, 1.0, 1.0, 0.8));
+        if let Some((_, anchor, cur)) = game.joystick {
+            draw_circle(anchor.x, anchor.y, 46.0, Color::new(1.0, 1.0, 1.0, 0.08));
+            draw_circle_lines(anchor.x, anchor.y, 46.0, 2.0, Color::new(1.0, 1.0, 1.0, 0.3));
+            let d = cur - anchor;
+            let d = if d.length() > 46.0 { d.normalize() * 46.0 } else { d };
+            draw_circle(anchor.x + d.x, anchor.y + d.y, 20.0, Color::new(1.0, 1.0, 1.0, 0.3));
+        }
     }
 
-    draw_banner(game);
-}
-
-fn draw_boss_bar(game: &Game) {
-    let Some(boss) = game.enemies.iter().find(|e| e.kind == Kind::Boss) else {
-        return;
-    };
-
-    let bw = 320.0;
-    let bx = screen_width() / 2.0 - bw / 2.0;
-    let by = 18.0;
-    draw_rectangle(bx - 3.0, by - 3.0, bw + 6.0, 20.0, Color::new(0.0, 0.0, 0.0, 0.55));
-    draw_rectangle(
-        bx,
-        by,
-        bw * (boss.hp as f32 / boss.max_hp as f32).clamp(0.0, 1.0),
-        14.0,
-        Color::new(0.9, 0.25, 0.3, 1.0),
-    );
-    draw_rectangle_lines(bx - 3.0, by - 3.0, bw + 6.0, 20.0, 2.0, Color::new(1.0, 0.85, 0.2, 0.8));
-    let label = "RAJA SLIME";
-    let d = measure_text(label, None, 16, 1.0);
-    draw_text(
-        label,
-        screen_width() / 2.0 - d.width / 2.0,
-        by + 34.0,
-        16.0,
-        Color::new(1.0, 0.85, 0.35, 0.9),
-    );
-}
-
-fn draw_banner(game: &Game) {
-    if game.transition <= 0.0 {
-        return;
+    if stars > 0 {
+        let t = "Hindari polisi atau lawan!";
+        let tw = measure_text(t, None, 16, 1.0).width;
+        draw_text(t, w * 0.5 - tw * 0.5, h - 14.0, 16.0, Color::new(1.0, 1.0, 1.0, 0.4));
     }
-    let (title, sub) = if game.boss_spawned {
-        ("RAJA SLIME MUNCUL!", "Kalahkan dia untuk menang!")
-    } else {
-        ("LEVEL NAIK!", "Peta baru - kumpulkan semua permata!")
-    };
-
-    let cx = screen_width() / 2.0;
-    let cy = screen_height() * 0.28;
-    let alpha = game.transition.min(1.0);
-
-    let d1 = measure_text(title, None, 56, 1.0);
-    draw_text(
-        title,
-        cx - d1.width / 2.0 + 3.0,
-        cy + 3.0,
-        56.0,
-        Color::new(0.0, 0.0, 0.0, 0.6 * alpha),
-    );
-    draw_text(
-        title,
-        cx - d1.width / 2.0,
-        cy,
-        56.0,
-        Color::new(1.0, 0.85, 0.35, alpha),
-    );
-
-    let d2 = measure_text(sub, None, 24, 1.0);
-    draw_text(
-        sub,
-        cx - d2.width / 2.0,
-        cy + 40.0,
-        24.0,
-        Color::new(1.0, 1.0, 1.0, 0.9 * alpha),
-    );
 }
 
-fn draw_heart(x: f32, y: f32, s: f32, filled: bool) {
-    let color = if filled {
-        Color::new(0.95, 0.2, 0.3, 1.0)
-    } else {
-        Color::new(0.3, 0.3, 0.35, 0.8)
-    };
-    draw_circle(x + s * 0.35, y + s * 0.35, s * 0.45, color);
-    draw_circle(x + s * 0.95, y + s * 0.35, s * 0.45, color);
-    draw_poly(x + s * 0.65, y + s * 0.85, 3, s * 0.7, 180.0, color);
-}
-
-fn draw_minimap(game: &Game) {
-    let mw = 160.0;
-    let scale = mw / game.world.world_w();
-    let mh = game.world.world_h() * scale;
-    let ox = screen_width() - mw - 16.0;
-    let oy = screen_height() - mh - 28.0;
-
-    draw_rectangle(ox - 4.0, oy - 4.0, mw + 8.0, mh + 8.0, Color::new(0.0, 0.0, 0.0, 0.5));
-    draw_rectangle_lines(ox - 4.0, oy - 4.0, mw + 8.0, mh + 8.0, 2.0, Color::new(1.0, 1.0, 1.0, 0.3));
-
-    for g in &game.gems {
-        draw_rectangle(ox + g.x * scale - 1.5, oy + g.y * scale - 1.5, 3.0, 3.0, Color::new(0.3, 1.0, 1.0, 1.0));
-    }
-    for e in &game.enemies {
-        let c = e.center();
-        let color = if e.kind == Kind::Boss {
-            Color::new(1.0, 0.85, 0.2, 1.0)
-        } else {
-            Color::new(1.0, 0.35, 0.3, 1.0)
-        };
-        let size = if e.kind == Kind::Boss { 5.0 } else { 3.0 };
-        draw_rectangle(ox + c.x * scale - size * 0.5, oy + c.y * scale - size * 0.5, size, size, color);
-    }
-    let pc = game.player.center();
-    draw_rectangle(ox + pc.x * scale - 2.0, oy + pc.y * scale - 2.0, 4.0, 4.0, WHITE);
-}
-
-pub fn draw_center_message(title: &str, subtitle: &str) {
+pub fn draw_title(best: i32) {
     set_default_camera();
-    draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.0, 0.0, 0.0, 0.55));
+    let w = screen_width();
+    let h = screen_height();
+    clear_background(color_u8!(18, 16, 26, 255));
+    for i in 0..40 {
+        let x = ((i * 97) % 1000) as f32 / 1000.0 * w;
+        let y = ((i * 211) % 1000) as f32 / 1000.0 * h;
+        draw_rectangle(x, y, 3.0, 3.0, Color::new(1.0, 1.0, 1.0, 0.3));
+    }
+    let title = "JACKPRO CITY";
+    let tw = measure_text(title, None, 72, 1.0).width;
+    draw_text(title, w * 0.5 - tw * 0.5 + 3.0, h * 0.28 + 3.0, 72.0, color_u8!(60, 30, 10, 255));
+    draw_text(title, w * 0.5 - tw * 0.5, h * 0.28, 72.0, color_u8!(255, 150, 30, 255));
+    let sub = "GTA-STYLE OPEN WORLD - FULL RUST 60 FPS";
+    let sw = measure_text(sub, None, 24, 1.0).width;
+    draw_text(sub, w * 0.5 - sw * 0.5, h * 0.28 + 40.0, 24.0, color_u8!(200, 200, 220, 255));
 
-    let t = get_time() as f32;
-    let scale = 64.0 + (t * 2.0).sin() * 3.0;
-    let d1 = measure_text(title, None, 64, 1.0);
-    draw_text(
-        title,
-        screen_width() / 2.0 - d1.width / 2.0 + 3.0,
-        screen_height() * 0.42 + 3.0,
-        scale,
-        Color::new(0.0, 0.0, 0.0, 0.6),
-    );
-    draw_text(
-        title,
-        screen_width() / 2.0 - d1.width / 2.0,
-        screen_height() * 0.42,
-        scale,
-        Color::new(1.0, 0.85, 0.35, 1.0),
-    );
+    let lines = [
+        "Kumpulkan uang. Selesaikan misi kurir.",
+        "Curi mobil, lolos dari polisi, jangan WASTED!",
+        "",
+        "WASD / Panah  -  Bergerak / Ngemudi",
+        "SPASI / J  -  Tembak / Rem tangan",
+        "E  -  Masuk / Keluar mobil",
+        "SHIFT  -  Lari    P  -  Jeda    R  -  Restart",
+        "",
+        &format!("Rekor uang: ${}", best),
+    ];
+    for (i, l) in lines.iter().enumerate() {
+        let lw = measure_text(l, None, 24, 1.0).width;
+        draw_text(l, w * 0.5 - lw * 0.5, h * 0.45 + i as f32 * 32.0, 24.0, color_u8!(220, 220, 230, 255));
+    }
+    let blink = (get_time() as i64) % 2 == 0;
+    if blink {
+        let t = "Tekan ENTER / ketuk layar untuk main";
+        let tw = measure_text(t, None, 26, 1.0).width;
+        draw_text(t, w * 0.5 - tw * 0.5, h * 0.9, 26.0, color_u8!(255, 220, 120, 255));
+    }
+}
 
-    let d2 = measure_text(subtitle, None, 26, 1.0);
-    draw_text(
-        subtitle,
-        screen_width() / 2.0 - d2.width / 2.0,
-        screen_height() * 0.55,
-        26.0,
-        WHITE,
-    );
+pub fn draw_paused() {
+    set_default_camera();
+    let w = screen_width();
+    let h = screen_height();
+    draw_rectangle(0.0, 0.0, w, h, Color::new(0.0, 0.0, 0.0, 0.55));
+    let t = "JEDA";
+    let tw = measure_text(t, None, 60, 1.0).width;
+    draw_text(t, w * 0.5 - tw * 0.5, h * 0.45, 60.0, WHITE);
+    let t2 = "P / ketuk layar untuk lanjut - ESC untuk menu";
+    let tw2 = measure_text(t2, None, 22, 1.0).width;
+    draw_text(t2, w * 0.5 - tw2 * 0.5, h * 0.55, 22.0, color_u8!(200, 200, 210, 255));
+}
+
+pub fn draw_wasted(game: &Game) {
+    set_default_camera();
+    let w = screen_width();
+    let h = screen_height();
+    draw_rectangle(0.0, 0.0, w, h, Color::new(0.25, 0.0, 0.0, 0.6));
+    let t = "WASTED";
+    let tw = measure_text(t, None, 90, 1.0).width;
+    draw_text(t, w * 0.5 - tw * 0.5 + 4.0, h * 0.35 + 4.0, 90.0, Color::new(0.0, 0.0, 0.0, 0.6));
+    draw_text(t, w * 0.5 - tw * 0.5, h * 0.35, 90.0, color_u8!(220, 40, 40, 255));
+    let mins = (game.time / 60.0) as i32;
+    let secs = (game.time % 60.0) as i32;
+    let lines = [
+        format!("Uang: ${}  (-10% biaya rumah sakit)", game.player.money),
+        format!("Misi selesai: {}", game.missions_done),
+        format!("Waktu bertahan: {}m {}s", mins, secs),
+    ];
+    for (i, l) in lines.iter().enumerate() {
+        let lw = measure_text(l, None, 26, 1.0).width;
+        draw_text(l, w * 0.5 - lw * 0.5, h * 0.5 + i as f32 * 36.0, 26.0, color_u8!(240, 240, 240, 255));
+    }
+    let blink = (get_time() as i64) % 2 == 0;
+    if blink {
+        let t = "Tekan ENTER / ketuk untuk lanjut dari rumah sakit";
+        let tw = measure_text(t, None, 24, 1.0).width;
+        draw_text(t, w * 0.5 - tw * 0.5, h * 0.8, 24.0, color_u8!(255, 220, 120, 255));
+    }
 }

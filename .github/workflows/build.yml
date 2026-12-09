@@ -76,9 +76,9 @@ jobs:
         run: cargo install --locked cargo-apk
 
       - name: Generate signing keystore
-        run: |-
+        run: >-
           mkdir -p signing
-          keytool -v -genkeypair -keystore signing/release.keystore -alias rust-jackpro
+          && keytool -v -genkeypair -keystore signing/release.keystore -alias rust-jackpro
           -keyalg RSA -keysize 2048 -validity 10000
           -storepass rustjackpro -keypass rustjackpro
           -dname "CN=Rust JackPro, OU=Game, O=JackPro, L=Jakarta, S=Jakarta, C=ID"

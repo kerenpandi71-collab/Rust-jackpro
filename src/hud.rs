@@ -139,6 +139,13 @@ pub fn draw(game: &Game, best: i32) {
             let d = if d.length() > 46.0 { d.normalize() * 46.0 } else { d };
             draw_circle(anchor.x + d.x, anchor.y + d.y, 20.0, Color::new(1.0, 1.0, 1.0, 0.3));
         }
+        if let Some((_, anchor, cur)) = game.aim_stick {
+            draw_circle(anchor.x, anchor.y, 46.0, Color::new(1.0, 0.5, 0.3, 0.10));
+            draw_circle_lines(anchor.x, anchor.y, 46.0, 2.0, Color::new(1.0, 0.6, 0.4, 0.4));
+            let d = cur - anchor;
+            let d = if d.length() > 46.0 { d.normalize() * 46.0 } else { d };
+            draw_circle(anchor.x + d.x, anchor.y + d.y, 20.0, Color::new(1.0, 0.5, 0.3, 0.45));
+        }
     }
 
     if stars > 0 {
@@ -170,9 +177,10 @@ pub fn draw_title(best: i32) {
         "Kumpulkan uang. Selesaikan misi kurir.",
         "Curi mobil, lolos dari polisi, jangan WASTED!",
         "",
-        "WASD / Panah  -  Bergerak / Ngemudi",
+        "WASD / Panah  -  Gerak (kamera) / Ngemudi",
         "SPASI / J  -  Tembak / Rem tangan",
         "E  -  Masuk / Keluar mobil",
+        "Sentuh: stick kiri gerak - stick kanan bidik+tembak",
         "SHIFT  -  Lari    P  -  Jeda    R  -  Restart",
         "",
         &format!("Rekor uang: ${}", best),

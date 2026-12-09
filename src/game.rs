@@ -76,6 +76,8 @@ pub struct Game {
     pub time: f32,
     pub shake: f32,
     pub joystick: Option<(u64, Vec2, Vec2)>,
+    pub aim_stick: Option<(u64, Vec2, Vec2)>,
+    pub cam_rot: f32,
     pub pending_action: bool,
     pub touch_fire: bool,
     pub pause_request: bool,
@@ -91,6 +93,27 @@ fn wrap_angle(a: f32) -> f32 {
         a += TAU;
     }
     a
+}
+
+fn wrap_deg(a: f32) -> f32 {
+    let mut a = a % 360.0;
+    if a > 180.0 {
+        a -= 360.0;
+    }
+    if a < -180.0 {
+        a += 360.0;
+    }
+    a
+}
+
+fn screen_to_world_dir(s: Vec2, cam_rot_deg: f32) -> Vec2 {
+    if s.length() < 0.001 {
+        return s;
+    }
+    let r = cam_rot_deg.to_radians();
+    let c = vec2(s.x, -s.y);
+    let e = vec2(c.x * r.cos() + c.y * r.sin(), -c.x * r.sin() + c.y * r.cos());
+    vec2(e.x, -e.y)
 }
 
 impl Game {
@@ -120,6 +143,8 @@ impl Game {
             time: 0.0,
             shake: 0.0,
             joystick: None,
+            aim_stick: None,
+            cam_rot: 90.0,
             pending_action: false,
             touch_fire: false,
             pause_request: false,
@@ -184,6 +209,11 @@ impl Game {
                 self.joystick = None;
             }
         }
+        if let Some((id, _, _)) = self.aim_stick {
+            if !ts.iter().any(|t| t.id == id) {
+                self.aim_stick = None;
+            }
+        }
         for t in &ts {
             let in_fire = (t.position - fc).length() < input::FIRE_BTN_R;
             let in_action = (t.position - ac).length() < input::ACTION_BTN_R;
@@ -194,17 +224,27 @@ impl Game {
                         self.pause_request = true;
                     } else if in_action {
                         self.pending_action = true;
-                    } else if t.position.x < w * 0.55 && self.joystick.is_none() {
+                    } else if t.position.x < w * 0.5 && self.joystick.is_none() {
                         self.joystick = Some((t.id, t.position, t.position));
+                    } else if t.position.x >= w * 0.5 && t.position.y < h - 150.0 && self.aim_stick.is_none() {
+                        self.aim_stick = Some((t.id, t.position, t.position));
                     }
                 }
                 TouchPhase::Ended => {
                     if self.joystick.map_or(false, |(id, _, _)| id == t.id) {
                         self.joystick = None;
                     }
+                    if self.aim_stick.map_or(false, |(id, _, _)| id == t.id) {
+                        self.aim_stick = None;
+                    }
                 }
                 _ => {
                     if let Some((id, _, cur)) = self.joystick.as_mut() {
+                        if *id == t.id {
+                            *cur = t.position;
+                        }
+                    }
+                    if let Some((id, _, cur)) = self.aim_stick.as_mut() {
                         if *id == t.id {
                             *cur = t.position;
                         }
@@ -219,11 +259,24 @@ impl Game {
 
     fn build_input(&mut self) -> Input {
         let mut inp = input::keyboard_input();
+        let in_car = self.player.in_car.is_some();
         if let Some((_, anchor, cur)) = self.joystick {
             let d = cur - anchor;
             if d.length() > 8.0 {
                 let n = d.normalize_or_zero() * (d.length() / 60.0).min(1.0);
                 inp.dir = n;
+            }
+        }
+        if !in_car {
+            inp.dir = screen_to_world_dir(inp.dir, self.cam_rot);
+            if let Some((_, anchor, cur)) = self.aim_stick {
+                let d = cur - anchor;
+                if d.length() > 14.0 {
+                    let n = d.normalize_or_zero();
+                    let world = screen_to_world_dir(n, self.cam_rot);
+                    self.player.facing = world.y.atan2(world.x);
+                    inp.fire = true;
+                }
             }
         }
         if self.touch_fire {
@@ -944,26 +997,38 @@ impl Game {
         }
         self.particles.retain(|p| p.life > 0.0);
         self.shake = (self.shake - dt * 2.5).max(0.0);
+        let facing = if let Some(i) = self.player.in_car {
+            self.vehicles[i].angle
+        } else {
+            self.player.facing
+        };
+        let target_rot = (facing + PI / 2.0).to_degrees();
+        self.cam_rot += wrap_deg(target_rot - self.cam_rot) * (4.0 * dt).clamp(0.0, 1.0);
+        self.cam_rot = (self.cam_rot + 360.0) % 360.0;
     }
 
     fn camera(&self) -> Camera2D {
         let vw = screen_width();
         let vh = screen_height();
         let mut z = 2.0;
+        let mut lead = vec2(self.player.facing.cos(), self.player.facing.sin()) * 60.0;
         if let Some(i) = self.player.in_car {
             z = 2.0 - (self.vehicles[i].speed.abs() / 330.0 * 0.4).min(0.4);
+            lead = self.vehicles[i].forward() * (self.vehicles[i].speed.abs() * 0.4).min(240.0);
         }
         let zoom = vec2(z / vw, -z / vh);
         let half_w = vw / z;
         let half_h = vh / z;
-        let mut target = self.player.pos;
-        target.x = target.x.clamp(half_w, world::WORLD_W - half_w);
-        target.y = target.y.clamp(half_h, world::WORLD_H - half_h);
+        let margin = (half_w * half_w + half_h * half_h).sqrt();
+        let mut target = self.player.pos + lead;
+        target.x = target.x.clamp(margin, world::WORLD_W - margin);
+        target.y = target.y.clamp(margin, world::WORLD_H - margin);
         let sx = (rand::gen_range(-1.0, 1.0)) * self.shake * 6.0;
         let sy = (rand::gen_range(-1.0, 1.0)) * self.shake * 6.0;
         Camera2D {
             zoom,
             target: target + vec2(sx, sy),
+            rotation: self.cam_rot,
             ..Default::default()
         }
     }
@@ -976,10 +1041,10 @@ impl Game {
         let vh = screen_height();
         let z = cam.zoom.x * vw;
         let view = Rect::new(
-            cam.target.x - vw / z,
-            cam.target.y - vh / z,
-            2.0 * vw / z,
-            2.0 * vh / z,
+            cam.target.x - 1.5 * vw / z,
+            cam.target.y - 1.5 * vh / z,
+            3.0 * vw / z,
+            3.0 * vh / z,
         );
         self.world.draw(view);
 

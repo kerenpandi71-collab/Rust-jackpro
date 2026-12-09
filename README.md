@@ -24,7 +24,7 @@ Jalan-jalan di kota, curi mobil, selesaikan misi kurir, kumpulkan uang, dan lolo
 
 | Tombol | Aksi |
 |---|---|
-| WASD / Panah | Bergerak / Ngemudi (gas-rem-belok) |
+| WASD / Panah | Gerak relatif kamera / Ngemudi (gas-rem-belok) |
 | SPASI / J | Tembak / Rem tangan (di mobil) |
 | E | Masuk / Keluar mobil |
 | SHIFT | Lari |
@@ -32,10 +32,19 @@ Jalan-jalan di kota, curi mobil, selesaikan misi kurir, kumpulkan uang, dan lolo
 | R | Restart |
 | ESC | Menu |
 
-## Kontrol Android
+## Kamera
 
-- Kiri layar: joystick virtual (jalan / gas-rem-belok)
-- Kanan layar: tombol **TEMBAK** (tembak / rem tangan), **MASUK**/**TURUN**, dan tombol jeda di pojok kanan atas
+Third-person chase cam: kamera mengikuti dan berputar mengikuti arah pemain / mobil
+(ala GTA 3), dengan look-ahead saat ngebut dan zoom-out halus di kecepatan tinggi.
+Minimap tetap utara ke atas.
+
+## Kontrol Android (twin-stick, ala gamepad)
+
+- **Stick kiri** (separuh kiri layar): gerak relatif kamera saat jalan kaki, gas-rem-belok saat nyetir
+- **Stick kanan** (kanan atas layar): bidik arah + auto tembak sambil tetap jalan (twin-stick)
+- Tombol **TEMBAK** (kanan bawah): tembak ke arah hadap / rem tangan di mobil
+- Tombol **MASUK**/**TURUN**: ambil atau tinggalkan mobil
+- Tombol **II** pojok kanan atas: jeda
 
 ## Struktur Kode
 

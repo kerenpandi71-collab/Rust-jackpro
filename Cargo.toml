@@ -14,11 +14,10 @@ lto = true
 [package.metadata.android]
 package = "com.kerenpandi71.rustjackpro"
 apk_name = "rust-jackpro"
-android_version = 33
 
 [package.metadata.android.application]
 label = "Rust JackPro"
 
-[[package.metadata.android.uses_sdk]]
+[package.metadata.android.sdk]
 min_sdk_version = 24
 target_sdk_version = 33

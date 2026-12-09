@@ -82,5 +82,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: rust-jackpro-android
-          path: target/*/release/apk/*.apk
+          path: |
+            target/*/release/apk/*.apk
+            target/release/apk/*.apk
           if-no-files-found: error

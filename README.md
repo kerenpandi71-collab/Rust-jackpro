@@ -73,11 +73,12 @@ Repo ini punya workflow CI (`.github/workflows/build.yml`) yang otomatis melakuk
 
 ```
 src/
-├── main.rs    # Entry point, game loop fixed timestep 60 FPS, state machine, title screen
+├── main.rs    # Entry desktop yang memanggil lib.rs
 ├── game.rs    # Logika inti: skor, gelombang musuh, permata, partikel, kamera, joystick sentuh
 ├── player.rs  # Kesatria: gerak, dash, serangan pedang, rendering prosedural
 ├── enemy.rs   # Slime (normal & elite): AI kejar/wander, knockback, HP
 ├── input.rs   # Input keyboard + touch (virtual joystick)
+├── lib.rs     # Entry Android (cdylib) + game loop
 ├── world.rs   # Peta tile 48x32 ter-prosedural + collision detection
 └── hud.rs     # HUD: hati, skor, minimap, joystick overlay, layar menang/kalah
 ```

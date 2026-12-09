@@ -24,3 +24,7 @@ label = "Rust JackPro"
 [package.metadata.android.sdk]
 min_sdk_version = 24
 target_sdk_version = 33
+
+[package.metadata.android.signing.release]
+path = "signing/release.keystore"
+keystore_password = "rustjackpro"

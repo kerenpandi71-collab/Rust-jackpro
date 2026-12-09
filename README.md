@@ -65,6 +65,8 @@ cargo apk build --release --target aarch64-linux-android
 cargo apk run    # install + jalankan di HP yang terhubung via adb
 ```
 
+> Catatan: APK hasil CI ditandatangani dengan **keystore dev self-signed** (di-generate otomatis setiap run CI) — cukup untuk sideload dan testing, bukan untuk upload ke Google Play. Untuk rilis resmi, buat keystore production sendiri.
+
 ## Build GitHub Actions
 
 Repo ini punya workflow CI (`.github/workflows/build.yml`) yang otomatis melakukan `cargo check` + `cargo build --release` di **Linux, Windows, macOS**, plus **APK Android (arm64)** pada setiap push/PR, lalu mengunggah semuanya sebagai artifact. Binary bisa diunduh dari tab **Actions → Build → Artifacts**.

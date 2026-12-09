@@ -15,16 +15,8 @@ opt-level = 3
 lto = true
 
 [package.metadata.android]
-package = "com.kerenpandi71.rustjackpro"
-apk_name = "rust-jackpro"
-
-[package.metadata.android.application]
+package_name = "com.kerenpandi71.rustjackpro"
 label = "Rust JackPro"
-
-[package.metadata.android.sdk]
+fullscreen = true
 min_sdk_version = 24
-target_sdk_version = 33
-
-[package.metadata.android.signing.release]
-path = "signing/release.keystore"
-keystore_password = "rustjackpro"
+build_targets = ["aarch64-linux-android"]

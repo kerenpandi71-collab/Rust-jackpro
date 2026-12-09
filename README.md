@@ -57,21 +57,19 @@ cargo run --release
 
 ## Android 🤖
 
-Game ini bisa di-build ke **APK Android (arm64)**:
+Game ini bisa di-build ke **APK Android (arm64)** dengan [cargo-quad-apk](https://github.com/not-fl3/cargo-quad-apk) (glue resmi macroquad):
 
-**Cara cepat** — unduh dari CI: buka tab **[Actions → Build](https://github.com/kerenpandi71-collab/Rust-jackpro/actions/workflows/build.yml)** → pilih run terbaru → unduh artifact **`rust-jackpro-android`** → install `rust-jackpro.apk` di HP Android (perlu mengizinkan "install dari sumber tidak dikenal").
+**Cara cepat** — unduh dari CI: buka tab **[Actions → Build Android](https://github.com/kerenpandi71-collab/Rust-jackpro/actions/workflows/build.yml)** → pilih run terbaru → unduh artifact **`rust-jackpro-android`** → install APK di HP Android (perlu mengizinkan "install dari sumber tidak dikenal").
 
-**Build lokal** (butuh [Android SDK + NDK](https://developer.android.com/studio)):
+**Build lokal** (butuh [Docker](https://www.docker.com), image resmi macroquad berisi Android SDK + NDK + toolchain lama yang dibutuhkan cargo-quad-apk):
 
 ```bash
-cargo install --locked cargo-apk
-rustup target add aarch64-linux-android
-cargo apk build --release --target aarch64-linux-android --lib
-# hasil: target/aarch64-linux-android/release/apk/rust-jackpro.apk
-cargo apk run    # install + jalankan di HP yang terhubung via adb
+docker run --rm -v "$(pwd)":/root/src -w /root/src notfl3/cargo-apk \
+  cargo quad-apk build --release
+# hasil: target/android-artifacts/release/apk/rust-jackpro.apk
 ```
 
-> Catatan: APK hasil CI ditandatangani dengan **keystore dev self-signed** (di-generate otomatis setiap run CI) — cukup untuk sideload dan testing, bukan untuk upload ke Google Play. Untuk rilis resmi, buat keystore production sendiri.
+> Catatan: APK ditandatangani dengan **debug keystore** yang di-generate otomatis oleh cargo-quad-apk — cukup untuk sideload dan testing, bukan untuk upload ke Google Play. Untuk rilis resmi, buat keystore production sendiri dan sign ulang dengan `apksigner`.
 
 ## Build GitHub Actions
 

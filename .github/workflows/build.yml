@@ -84,7 +84,7 @@ jobs:
           -dname "CN=Rust JackPro, OU=Game, O=JackPro, L=Jakarta, S=Jakarta, C=ID"
 
       - name: Build APK (arm64)
-        run: cargo apk build --release --target aarch64-linux-android
+        run: cargo apk build --release --target aarch64-linux-android --lib
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

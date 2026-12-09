@@ -66,7 +66,7 @@ Game ini bisa di-build ke **APK Android (arm64)**:
 ```bash
 cargo install --locked cargo-apk
 rustup target add aarch64-linux-android
-cargo apk build --release --target aarch64-linux-android
+cargo apk build --release --target aarch64-linux-android --lib
 # hasil: target/aarch64-linux-android/release/apk/rust-jackpro.apk
 cargo apk run    # install + jalankan di HP yang terhubung via adb
 ```

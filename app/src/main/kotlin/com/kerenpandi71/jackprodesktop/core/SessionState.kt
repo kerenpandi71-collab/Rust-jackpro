@@ -117,6 +117,11 @@ object SessionState {
         return null
     }
 
+    fun onSurfaceChanged(surface: Surface?) {
+        if (surface == null || !surface.isValid) return
+        if (mode == SessionMode.PHONE) virtualDisplay?.setSurface(surface)
+    }
+
     fun stop(context: Context) {
         shell?.dismiss()
         shell = null

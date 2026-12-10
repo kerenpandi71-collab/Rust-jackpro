@@ -174,7 +174,7 @@ class MainActivity : android.app.Activity() {
         }
         col.addView(startButton)
         startButton.setOnClickListener {
-            if (SessionState.active) stopSession() else maybeStart()
+            if (SessionState.active) stopSession() else startSession()
         }
 
         freeformButton = Button(this).apply { text = "Aktifkan Freeform/Mode Desktop (Shizuku)" }
@@ -250,7 +250,11 @@ class MainActivity : android.app.Activity() {
                 maybeStart()
             }
 
-            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                surfaceReady = true
+                SessionState.onSurfaceChanged(holder.surface)
+                maybeStart()
+            }
 
             override fun surfaceDestroyed(holder: SurfaceHolder) {
                 surfaceReady = false

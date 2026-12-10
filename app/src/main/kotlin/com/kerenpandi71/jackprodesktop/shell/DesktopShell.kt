@@ -52,7 +52,13 @@ class DesktopShell(
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val root = FrameLayout(context)
-        root.addView(WallpaperView(context))
+        root.addView(
+            WallpaperView(context),
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
 
         val clock = TextView(context).apply {
             text = clockFormat.format(Date())

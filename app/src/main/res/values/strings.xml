@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">JackPro Desktop</string>
+    <string name="overlay_service_desc">Menampilkan desktop JackPro secara layar penuh di atas aplikasi lain.</string>
 </resources>

@@ -9,6 +9,7 @@ import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.MotionEvent
@@ -32,6 +33,7 @@ import com.kerenpandi71.jackprodesktop.core.SessionState
 import com.kerenpandi71.jackprodesktop.core.Workspace
 import com.kerenpandi71.jackprodesktop.core.ShizukuShell
 import com.kerenpandi71.jackprodesktop.core.WorkspaceStore
+import com.kerenpandi71.jackprodesktop.shell.DesktopOverlayService
 import rikka.shizuku.Shizuku
 
 class MainActivity : android.app.Activity() {
@@ -270,11 +272,13 @@ class MainActivity : android.app.Activity() {
             setBackgroundColor(Color.rgb(10, 10, 18))
             minimumHeight = dp(240)
         }
+        val previewHeight = ((resources.displayMetrics.widthPixels - dp(40)) * 9 / 16)
+            .coerceAtLeast(dp(200))
         previewSlot = FrameLayout(this)
         col.addView(
             previewSlot,
             LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(260)
+                ViewGroup.LayoutParams.MATCH_PARENT, previewHeight
             )
         )
         previewSlot.addView(
@@ -289,6 +293,10 @@ class MainActivity : android.app.Activity() {
             if (SessionState.active) setFullscreen(true)
             else Toast.makeText(this, "Jalankan sesi dulu (MULAI SESI)", Toast.LENGTH_SHORT).show()
         }
+
+        val accButton = Button(this).apply { text = "🖥 OVERLAY PENUH (Aksesibilitas)" }
+        col.addView(accButton)
+        accButton.setOnClickListener { toggleAccessibilityOverlay() }
         surfaceView = SurfaceView(this)
         previewHost.addView(
             surfaceView,
@@ -490,6 +498,30 @@ class MainActivity : android.app.Activity() {
         }
         startButton.text = if (SessionState.active) "HENTIKAN SESI" else "MULAI SESI"
         if (!SessionState.active && fullscreen) setFullscreen(false)
+    }
+
+    private fun toggleAccessibilityOverlay() {
+        val svc = DesktopOverlayService.instance
+        if (svc == null) {
+            Toast.makeText(
+                this,
+                "Aktifkan 'JackPro Overlay (Desktop Layar Penuh)' di Pengaturan Aksesibilitas",
+                Toast.LENGTH_LONG
+            ).show()
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            return
+        }
+        if (DesktopOverlayService.shown) {
+            svc.hideOverlay()
+            return
+        }
+        if (fullscreen) setFullscreen(false)
+        DesktopOverlayService.restoreSurface = {
+            runOnUiThread {
+                SessionState.onSurfaceChanged(surfaceView.holder.surface)
+            }
+        }
+        svc.showOverlay()
     }
 
     private fun setFullscreen(on: Boolean) {

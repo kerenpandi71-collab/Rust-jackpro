@@ -44,13 +44,18 @@ object OverlayDisplay {
         val kept = current.split(';').filter { it.isNotBlank() && it != stored(context) }
         val next = (kept + spec).joinToString(";")
         val rc = ShizukuShell.exec("settings put global $SETTING \"$next\"")
-        if (rc == null || rc != 0) return "Gagal menulis $SETTING lewat Shizuku"
+        if (rc == null || rc != 0) {
+            OperationLog.e("OverlayDisplay", "settings put $SETTING gagal rc=$rc spec=$next")
+            return "Gagal menulis $SETTING lewat Shizuku"
+        }
+        OperationLog.i("OverlayDisplay", "spec ditulis: $next")
         store(context, spec)
         return null
     }
 
     fun clear(context: Context) {
         val spec = stored(context) ?: return
+        OperationLog.i("OverlayDisplay", "membersihkan spec: $spec")
         val current = ShizukuShell.execOutput("settings get global $SETTING")
             ?.trim()
             .takeUnless { it.isNullOrEmpty() || it == "null" }

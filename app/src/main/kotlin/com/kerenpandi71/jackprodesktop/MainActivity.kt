@@ -22,6 +22,7 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import com.kerenpandi71.jackprodesktop.core.AppLauncher
+import com.kerenpandi71.jackprodesktop.core.OperationLog
 import com.kerenpandi71.jackprodesktop.core.SessionState
 import com.kerenpandi71.jackprodesktop.core.Workspace
 import com.kerenpandi71.jackprodesktop.core.ShizukuShell
@@ -283,12 +284,24 @@ class MainActivity : android.app.Activity() {
         sb.append("injector direct=${SessionState.injector?.directAvailable()}\n")
         sb.append("\n=== SHIZUKU ===\n")
         sb.append("binder=${ShizukuShell.binderAlive()} granted=${ShizukuShell.granted()}\n")
-        sb.append("\n=== FREEFORM LOG ===\n")
-        sb.append(if (SessionState.freeformLog.isEmpty()) "-" else SessionState.freeformLog.joinToString("\n"))
+        sb.append("\n=== LOG ===\n")
+        sb.append(OperationLog.dump())
+        val text = sb.toString()
         AlertDialog.Builder(this)
             .setTitle("Diagnostik")
-            .setMessage(sb.toString())
+            .setMessage(text)
             .setPositiveButton("OK", null)
+            .setNeutralButton("Copy") { _, _ ->
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(
+                    android.content.ClipData.newPlainText("JackPro diagnostik", text)
+                )
+                Toast.makeText(this, "Diagnostik dicopy", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Hapus Log") { _, _ ->
+                OperationLog.clear()
+                Toast.makeText(this, "Log dihapus", Toast.LENGTH_SHORT).show()
+            }
             .show()
     }
 

@@ -143,7 +143,7 @@ class DesktopOverlayService : AccessibilityService(), SurfaceHolder.Callback {
     override fun surfaceCreated(holder: SurfaceHolder) {}
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        SessionState.onSurfaceChanged(holder.surface, width, height)
+        SessionState.onSurfaceChanged(surfaceView, width, height)
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {}

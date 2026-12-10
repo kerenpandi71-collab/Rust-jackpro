@@ -6,11 +6,10 @@ import android.content.Intent
 import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 import android.view.Display
 import android.view.Surface
+import android.view.SurfaceView
 import android.widget.Toast
-import com.kerenpandi71.jackprodesktop.shell.DesktopHomeActivity
 import com.kerenpandi71.jackprodesktop.shell.DesktopOverlayService
 
 object SessionState {
@@ -76,6 +75,7 @@ object SessionState {
             }
             displayId = display.displayId
             val launchedDisplayId = display.displayId
+            OperationLog.i("SessionState", "overlay display muncul: id=$launchedDisplayId")
             val homeErr = launchHomeActivity(appCtx, launchedDisplayId)
             injector = InputInjector(launchedDisplayId).also { it.setup() }
             main.post {
@@ -115,19 +115,37 @@ object SessionState {
     }
 
     private fun launchHomeActivity(context: Context, displayId: Int): String? {
-        val intent = Intent(context, DesktopHomeActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val intent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_SECONDARY_HOME)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return try {
             val opts = ActivityOptions.makeBasic()
             opts.setLaunchDisplayId(displayId)
             context.startActivity(intent, opts.toBundle())
+            OperationLog.i("SessionState", "SECONDARY_HOME diluncurkan ke display $displayId")
             null
         } catch (t: Throwable) {
+            OperationLog.w("SessionState", "startActivity SECONDARY_HOME gagal: ${t.message}")
             val rc = ShizukuShell.exec(
-                "am start --display $displayId -n ${context.packageName}/.shell.DesktopHomeActivity " +
-                    "-a android.intent.action.MAIN -c android.intent.category.SECONDARY_HOME"
+                "am start --display $displayId -a android.intent.action.MAIN " +
+                    "-c android.intent.category.SECONDARY_HOME"
             )
-            if (rc == 0) null else "Gagal meluncurkan desktop ke display $displayId: ${t.message}"
+            if (rc == 0) {
+                OperationLog.i("SessionState", "SECONDARY_HOME via Shizuku OK display=$displayId")
+                null
+            } else {
+                val rc2 = ShizukuShell.exec(
+                    "am start --display $displayId -a android.intent.action.MAIN " +
+                        "-c android.intent.category.HOME"
+                )
+                if (rc2 == 0) {
+                    OperationLog.i("SessionState", "HOME via Shizuku OK display=$displayId")
+                    null
+                } else {
+                    OperationLog.e("SessionState", "Semua cara launch HOME gagal display=$displayId")
+                    "Gagal meluncurkan launcher ke display $displayId"
+                }
+            }
         }
     }
 
@@ -135,30 +153,29 @@ object SessionState {
         Toast.makeText(context, message, Toast.LENGTH_LONG).show()
     }
 
-    fun onSurfaceChanged(surface: Surface?, width: Int, height: Int) {
-        if (surface == null || !surface.isValid || displayId < 0) return
+    fun onSurfaceChanged(host: SurfaceView?, width: Int, height: Int) {
+        val surface = host?.holder?.surface ?: return
+        if (!surface.isValid || displayId < 0) return
         val ctx = appContext ?: return
         val current = mirror
         if (current == null) {
+            OperationLog.i(
+                "SessionState",
+                "Membuat mirror display=$displayId host=${width}x$height konten=${width}x$height"
+            )
             mirror = MirrorBackend.attach(
-                displayId, surface, width, height, density, ctx.packageName
+                displayId, host, width, height, density, ctx.packageName
             )
             if (mirror == null) {
-                Log.w("SessionState", "Mirror gagal dibuat untuk display $displayId")
+                OperationLog.e("SessionState", "Mirror gagal dibuat untuk display $displayId")
             }
         } else {
             current.setSurface(surface)
         }
     }
 
-    fun onAppLaunched(context: Context, app: AppLauncher.Launchable) {
-        if (launchedApps.none { it.key == app.key }) {
-            launchedApps.add(0, app)
-            if (launchedApps.size > 8) launchedApps.removeAt(launchedApps.size - 1)
-        }
-    }
-
     fun stop(context: Context) {
+        OperationLog.i("SessionState", "stop sesi")
         DesktopOverlayService.instance?.hideOverlay()
         mirror?.release()
         mirror = null

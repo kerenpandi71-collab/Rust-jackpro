@@ -138,7 +138,6 @@ class DesktopOverlayService : AccessibilityService(), SurfaceHolder.Callback {
         root = null
         surfaceView = null
         runCatching { wm.removeView(frame) }
-        mainHandler.post { restoreSurface?.invoke() }
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {}

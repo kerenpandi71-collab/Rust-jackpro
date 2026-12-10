@@ -34,6 +34,8 @@ class DesktopOverlayService : AccessibilityService(), SurfaceHolder.Callback {
     private var surfaceView: SurfaceView? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val tracker = MainActivity.TouchTracker()
+    private val wm: WindowManager
+        get() = getSystemService(WINDOW_SERVICE) as WindowManager
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -125,7 +127,7 @@ class DesktopOverlayService : AccessibilityService(), SurfaceHolder.Callback {
             if (Build.VERSION.SDK_INT >= 30) fitInsetsTypes = 0
         }
 
-        windowManager.addView(frame, params)
+        wm.addView(frame, params)
         root = frame
         surfaceView = surface
         shown = true
@@ -136,7 +138,7 @@ class DesktopOverlayService : AccessibilityService(), SurfaceHolder.Callback {
         shown = false
         root = null
         surfaceView = null
-        runCatching { windowManager.removeView(frame) }
+        runCatching { wm.removeView(frame) }
         mainHandler.post { restoreSurface?.invoke() }
     }
 

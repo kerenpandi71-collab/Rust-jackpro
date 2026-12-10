@@ -91,7 +91,8 @@ object MirrorBackend {
         contentHeight: Int,
         dpi: Int,
         packageName: String
-    ): Handle? = try {
+    ): Handle? {
+        return try {
         val binder = ShizukuBinderWrapper(SystemServiceHelper.getSystemService("display"))
         val stub = Class.forName("$IDISPLAY_MANAGER\$Stub")
         val service = stub.getMethod("asInterface", IBinder::class.java).invoke(null, binder)
@@ -169,10 +170,12 @@ object MirrorBackend {
                 OperationLog.w(TAG, "virtual_display flags=$flags gagal: ${t.message}")
             }
         }
-        null
-    } catch (t: Throwable) {
-        OperationLog.w(TAG, "virtual_display backend tidak tersedia: ${t.message}")
-        null
+        Log.w(TAG, "mirror gagal: semua flag ditolak")
+                null
+        } catch (t: Throwable) {
+            OperationLog.w(TAG, "virtual_display backend tidak tersedia: ${t.message}")
+            null
+        }
     }
 
     private fun attachViaWindowManager(
@@ -244,10 +247,14 @@ object MirrorBackend {
         val transaction = SurfaceControl.Transaction()
             .reparent(layer, parent)
             .setLayer(layer, 1)
-            .setMatrix(layer, scale, 0f, 0f, scale)
             .setPosition(layer, offsetX, offsetY)
             .setWindowCrop(layer, contentWidth, contentHeight)
             .show(layer)
+        SurfaceControl.Transaction::class.java.getMethod(
+            "setMatrix", SurfaceControl::class.java,
+            Float::class.javaPrimitiveType, Float::class.javaPrimitiveType,
+            Float::class.javaPrimitiveType, Float::class.javaPrimitiveType
+        ).invoke(transaction, layer, scale, 0f, 0f, scale)
         transaction.apply()
     }
 

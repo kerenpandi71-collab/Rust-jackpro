@@ -59,6 +59,7 @@ class MainActivity : android.app.Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.kerenpandi71.jackprodesktop.core.HiddenApi.ensure()
         keepScreenOn()
         buildUi()
         registerShizukuListeners()
@@ -215,7 +216,7 @@ class MainActivity : android.app.Activity() {
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc) else startService(svc)
             Toast.makeText(
                 this,
-                "Sesi aktif: display ${SessionState.displayId}\n" +
+                "Memulai desktop…\n" +
                     logs.joinToString("\n"),
                 Toast.LENGTH_LONG
             ).show()

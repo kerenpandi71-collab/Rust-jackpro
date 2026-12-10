@@ -17,6 +17,7 @@ class InputInjector(private val displayId: Int) {
     private var directReady = false
 
     fun setup(): Boolean {
+        HiddenApi.ensure()
         try {
             val binder = ShizukuBinderWrapper(SystemServiceHelper.getSystemService("input"))
             val stubClass = Class.forName("android.hardware.input.IInputManager\$Stub")
@@ -65,6 +66,10 @@ class InputInjector(private val displayId: Int) {
     fun injectKey(e: KeyEvent): Boolean {
         if (!directReady) return false
         return try {
+            runCatching {
+                KeyEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType)
+                    .invoke(e, displayId)
+            }
             injectMethod!!.invoke(inputManager, e, 0) as Boolean
         } catch (t: Throwable) {
             Log.w("InputInjector", "injectKey gagal: ${t.message}")
@@ -86,7 +91,7 @@ class InputInjector(private val displayId: Int) {
             val up = KeyEvent(KeyEvent.ACTION_UP, code)
             if (injectKey(down) && injectKey(up)) return true
         }
-        return ShizukuShell.exec("input keyevent $code") != null
+        return ShizukuShell.exec("input -d $displayId keyevent $code") != null
     }
 
     fun tap(x: Float, y: Float): Boolean {

@@ -41,7 +41,8 @@ object SessionState {
         if (!(ShizukuShell.binderAlive() && ShizukuShell.granted())) {
             return "Butuh Shizuku aktif + izin"
         }
-        stop(context)
+        HiddenApi.ensure()
+        stop(context, clearDisplay = false)
         this.width = width
         this.height = height
         this.density = density
@@ -49,6 +50,9 @@ object SessionState {
         val appCtx = context.applicationContext
         val main = Handler(Looper.getMainLooper())
         Thread {
+            // Remove a previous session's display before asking for a new one.
+            OverlayDisplay.clear(appCtx)
+            SystemClockSleep(300)
             val before = appCtx.getSystemService(Context.DISPLAY_SERVICE)
                 .let { it as DisplayManager }.displays.map { it.displayId }.toSet()
             var err = OverlayDisplay.request(appCtx, width, height, density)
@@ -78,6 +82,15 @@ object SessionState {
             OperationLog.i("SessionState", "overlay display muncul: id=$launchedDisplayId")
             val homeErr = launchHomeActivity(appCtx, launchedDisplayId)
             injector = InputInjector(launchedDisplayId).also { it.setup() }
+            // The fullscreen host lives in the accessibility service: turn it on
+            // through Shizuku instead of sending the user to Settings.
+            if (DesktopOverlayService.instance == null) {
+                enableOverlayService(appCtx)
+                repeat(40) {
+                    if (DesktopOverlayService.instance != null) return@repeat
+                    try { Thread.sleep(100) } catch (_: InterruptedException) {}
+                }
+            }
             main.post {
                 val overlay = DesktopOverlayService.instance
                 if (overlay != null) {
@@ -114,7 +127,29 @@ object SessionState {
         return null
     }
 
+    private fun enableOverlayService(context: Context) {
+        val comp = "${context.packageName}/${DesktopOverlayService::class.java.name}"
+        val rc = ShizukuShell.exec(
+            "cur=\$(settings get secure enabled_accessibility_services); " +
+                "case \"\$cur\" in *\"$comp\"*) ;; " +
+                "null|\"\") settings put secure enabled_accessibility_services $comp ;; " +
+                "*) settings put secure enabled_accessibility_services \"\$cur:$comp\" ;; esac; " +
+                "settings put secure accessibility_enabled 1"
+        )
+        OperationLog.i("SessionState", "aktifkan overlay aksesibilitas rc=$rc")
+    }
+
     private fun launchHomeActivity(context: Context, displayId: Int): String? {
+        // Shell first: the overlay display is system-owned, and an implicit
+        // SECONDARY_HOME start from the app can open a chooser or be refused.
+        val rc0 = ShizukuShell.exec(
+            "am start --display $displayId -a android.intent.action.MAIN " +
+                "-c android.intent.category.SECONDARY_HOME -f 0x10000000"
+        )
+        if (rc0 == 0) {
+            OperationLog.i("SessionState", "SECONDARY_HOME via Shizuku OK display=$displayId")
+            return null
+        }
         val intent = Intent(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_SECONDARY_HOME)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -153,33 +188,55 @@ object SessionState {
         Toast.makeText(context, message, Toast.LENGTH_LONG).show()
     }
 
-    fun onSurfaceChanged(host: SurfaceView?, width: Int, height: Int) {
-        val surface = host?.holder?.surface ?: return
-        if (!surface.isValid || displayId < 0) return
-        val ctx = appContext ?: return
-        val current = mirror
-        if (current == null) {
-            OperationLog.i(
-                "SessionState",
-                "Membuat mirror display=$displayId host=${width}x$height konten=${width}x$height"
-            )
-            mirror = MirrorBackend.attach(
-                displayId, host, width, height, density, ctx.packageName
-            )
-            if (mirror == null) {
-                OperationLog.e("SessionState", "Mirror gagal dibuat untuk display $displayId")
-            }
-        } else {
-            current.setSurface(surface)
+    /** (Re)builds the mirror for the host surface; content = the desktop display size. */
+    fun onSurfaceChanged(host: SurfaceView?, width: Int, height: Int): Boolean {
+        val surface = host?.holder?.surface ?: return false
+        if (!surface.isValid || displayId < 0) return false
+        val ctx = appContext ?: return false
+        mirror?.release()
+        OperationLog.i(
+            "SessionState",
+            "Membuat mirror display=$displayId host=${width}x$height konten=${this.width}x${this.height}"
+        )
+        mirror = MirrorBackend.attach(
+            displayId, host, this.width, this.height, density, ctx.packageName
+        )
+        if (mirror == null) {
+            OperationLog.e("SessionState", "Mirror gagal dibuat untuk display $displayId")
         }
+        return mirror != null
     }
 
-    fun stop(context: Context) {
+    fun releaseMirror() {
+        mirror?.release()
+        mirror = null
+    }
+
+    fun goHome() {
+        val id = displayId
+        if (id < 0) return
+        Thread {
+            ShizukuShell.exec(
+                "am start --display $id -a android.intent.action.MAIN " +
+                    "-c android.intent.category.SECONDARY_HOME -f 0x10000000"
+            )
+        }.start()
+    }
+
+    fun stop(context: Context, clearDisplay: Boolean = true) {
         OperationLog.i("SessionState", "stop sesi")
         DesktopOverlayService.instance?.hideOverlay()
         mirror?.release()
         mirror = null
-        OverlayDisplay.clear(context.applicationContext)
+        val ctx = context.applicationContext
+        val goneId = displayId
+        // Off the main thread: send the display's apps home first, then remove
+        // the overlay display, so WM Shell never relayouts a task whose display
+        // is already gone (SystemUI crash).
+        if (clearDisplay) Thread {
+            if (goneId >= 0) SystemClockSleep(300)
+            OverlayDisplay.clear(ctx)
+        }.start()
         displayId = -1
         injector = null
         appContext = null
@@ -189,5 +246,9 @@ object SessionState {
     fun applyFreeform(): List<String> {
         freeformLog = AppLauncher.applyFreeformSettings()
         return freeformLog
+    }
+
+    private fun SystemClockSleep(ms: Long) {
+        try { Thread.sleep(ms) } catch (_: InterruptedException) {}
     }
 }

@@ -59,15 +59,11 @@ object MirrorBackend {
         dpi: Int,
         packageName: String
     ): Handle? {
+        HiddenApi.ensure()
         val hostWidth = host.width.takeIf { it > 0 } ?: contentWidth
         val hostHeight = host.height.takeIf { it > 0 } ?: contentHeight
-        val surface = host.holder?.surface
-        if (surface != null && surface.isValid) {
-            attachViaVirtualDisplay(
-                displayIdToMirror, surface, hostWidth, hostHeight,
-                contentWidth, contentHeight, dpi, packageName
-            )?.let { return it }
-        }
+        // Dextop's route first: IWindowManager.mirrorDisplay (shell rights via
+        // Shizuku) gives a layer that is reparented under the SurfaceView.
         if (Build.VERSION.SDK_INT >= 29) {
             attachViaWindowManager(
                 displayIdToMirror, host, hostWidth, hostHeight,
@@ -76,6 +72,13 @@ object MirrorBackend {
             attachViaSurfaceControl(
                 displayIdToMirror, host, hostWidth, hostHeight,
                 contentWidth, contentHeight
+            )?.let { return it }
+        }
+        val surface = host.holder?.surface
+        if (surface != null && surface.isValid) {
+            attachViaVirtualDisplay(
+                displayIdToMirror, surface, hostWidth, hostHeight,
+                contentWidth, contentHeight, dpi, packageName
             )?.let { return it }
         }
         OperationLog.e(TAG, "Semua backend mirror gagal")
@@ -253,23 +256,19 @@ object MirrorBackend {
             Float::class.javaPrimitiveType, Float::class.javaPrimitiveType,
             Float::class.javaPrimitiveType, Float::class.javaPrimitiveType
         ).invoke(transaction, layer, scale, 0f, 0f, scale)
-        SurfaceControl.Transaction::class.java.getMethod(
-            "setWindowCrop", SurfaceControl::class.java,
-            Int::class.javaPrimitiveType, Int::class.javaPrimitiveType
-        ).invoke(transaction, layer, contentWidth, contentHeight)
-        SurfaceControl.Transaction::class.java
-            .getMethod("show", SurfaceControl::class.java)
-            .invoke(transaction, layer)
+        runCatching {
+            SurfaceControl.Transaction::class.java.getMethod(
+                "setWindowCrop", SurfaceControl::class.java,
+                Int::class.javaPrimitiveType, Int::class.javaPrimitiveType
+            ).invoke(transaction, layer, contentWidth, contentHeight)
+        }
+        transaction.setVisibility(layer, true)
         transaction.apply()
     }
 
     private fun releaseLayer(layer: SurfaceControl) {
         runCatching {
-            val removal = SurfaceControl.Transaction()
-            SurfaceControl.Transaction::class.java
-                .getMethod("remove", SurfaceControl::class.java)
-                .invoke(removal, layer)
-            removal.apply()
+            SurfaceControl.Transaction().reparent(layer, null).apply()
         }
         runCatching { layer.release() }
     }

@@ -248,13 +248,16 @@ object MirrorBackend {
             .reparent(layer, parent)
             .setLayer(layer, 1)
             .setPosition(layer, offsetX, offsetY)
-            .setWindowCrop(layer, contentWidth, contentHeight)
             .show(layer)
         SurfaceControl.Transaction::class.java.getMethod(
             "setMatrix", SurfaceControl::class.java,
             Float::class.javaPrimitiveType, Float::class.javaPrimitiveType,
             Float::class.javaPrimitiveType, Float::class.javaPrimitiveType
         ).invoke(transaction, layer, scale, 0f, 0f, scale)
+        SurfaceControl.Transaction::class.java.getMethod(
+            "setWindowCrop", SurfaceControl::class.java,
+            Int::class.javaPrimitiveType, Int::class.javaPrimitiveType
+        ).invoke(transaction, layer, contentWidth, contentHeight)
         transaction.apply()
     }
 

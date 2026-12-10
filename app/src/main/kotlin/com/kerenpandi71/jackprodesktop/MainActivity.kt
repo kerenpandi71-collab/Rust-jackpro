@@ -5,10 +5,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
 import android.util.DisplayMetrics
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -57,11 +59,15 @@ class MainActivity : android.app.Activity() {
     private lateinit var workspaceButton: Button
     private lateinit var diagButton: Button
     private lateinit var presetSpinner: Spinner
+    private lateinit var panel: ScrollView
+    private lateinit var fullscreenHost: FrameLayout
+    private lateinit var previewSlot: FrameLayout
     private lateinit var previewHost: FrameLayout
     private lateinit var surfaceView: SurfaceView
     private lateinit var touchOverlay: View
     private var pendingStart = false
     private var surfaceReady = false
+    private var fullscreen = false
 
     private val touchTracker = TouchTracker()
 
@@ -104,16 +110,57 @@ class MainActivity : android.app.Activity() {
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun buildUi() {
-        val root = ScrollView(this)
+        val root = FrameLayout(this)
+        panel = ScrollView(this)
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(28), dp(20), dp(28))
         }
-        root.addView(
+        panel.addView(
             col,
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
+        root.addView(
+            panel,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        fullscreenHost = FrameLayout(this).apply {
+            visibility = View.GONE
+            setBackgroundColor(Color.BLACK)
+        }
+        root.addView(
+            fullscreenHost,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        val exitFs = TextView(this).apply {
+            text = "✕ Keluar"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(140, 0, 0, 0))
+                cornerRadius = dp(14).toFloat()
+            }
+        }
+        fullscreenHost.addView(
+            exitFs,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.END
+                topMargin = dp(14)
+                marginEnd = dp(14)
+            }
+        )
+        exitFs.setOnClickListener { setFullscreen(false) }
 
         val title = TextView(this).apply {
             text = "JackPro Desktop"
@@ -217,12 +264,25 @@ class MainActivity : android.app.Activity() {
             setBackgroundColor(Color.rgb(10, 10, 18))
             minimumHeight = dp(240)
         }
+        previewSlot = FrameLayout(this)
         col.addView(
-            previewHost,
+            previewSlot,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(260)
             )
         )
+        previewSlot.addView(
+            previewHost,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        val fsButton = Button(this).apply { text = "🖥 LAYAR PENUH" }
+        col.addView(fsButton)
+        fsButton.setOnClickListener {
+            if (SessionState.active) setFullscreen(true)
+            else Toast.makeText(this, "Jalankan sesi dulu (MULAI SESI)", Toast.LENGTH_SHORT).show()
+        }
         surfaceView = SurfaceView(this)
         previewHost.addView(
             surfaceView,
@@ -410,6 +470,58 @@ class MainActivity : android.app.Activity() {
             )
         }
         startButton.text = if (SessionState.active) "HENTIKAN SESI" else "MULAI SESI"
+        if (!SessionState.active && fullscreen) setFullscreen(false)
+    }
+
+    private fun setFullscreen(on: Boolean) {
+        if (fullscreen == on) return
+        fullscreen = on
+        if (on) {
+            previewSlot.removeView(previewHost)
+            fullscreenHost.addView(
+                previewHost,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+            panel.visibility = View.GONE
+            fullscreenHost.visibility = View.VISIBLE
+            enterImmersive()
+        } else {
+            fullscreenHost.removeView(previewHost)
+            previewSlot.addView(
+                previewHost,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+            fullscreenHost.visibility = View.GONE
+            panel.visibility = View.VISIBLE
+            exitImmersive()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun enterImmersive() {
+        window.decorView.systemUiVisibility =
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+        keepScreenOn()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun exitImmersive() {
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+    }
+
+    override fun onBackPressed() {
+        if (fullscreen) setFullscreen(false) else super.onBackPressed()
     }
 
     private fun showDiagnostics() {

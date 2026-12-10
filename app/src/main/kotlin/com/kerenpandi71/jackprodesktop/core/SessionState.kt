@@ -46,13 +46,23 @@ object SessionState {
         this.height = height
         this.density = density
         val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
-        val vd = try {
-            dm.createVirtualDisplay(
-                "jackpro-desktop",
-                width, height, density,
-                surface,
-                0
-            )
+        val vd: android.hardware.display.VirtualDisplay? = try {
+            try {
+                dm.createVirtualDisplay(
+                    "jackpro-desktop",
+                    width, height, density,
+                    surface,
+                    1
+                )
+            } catch (t: Throwable) {
+                Log.i("SessionState", "Public display ditolak (${t.message}), pakai private")
+                dm.createVirtualDisplay(
+                    "jackpro-desktop",
+                    width, height, density,
+                    surface,
+                    0
+                )
+            }
         } catch (t: Throwable) {
             Log.w("SessionState", "createVirtualDisplay gagal: ${t.message}")
             null

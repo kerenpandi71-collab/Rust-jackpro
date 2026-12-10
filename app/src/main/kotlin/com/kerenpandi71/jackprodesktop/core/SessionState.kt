@@ -46,7 +46,7 @@ object SessionState {
         this.height = height
         this.density = density
         val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
-        val vd: android.hardware.display.VirtualDisplay? = try {
+        val vd = try {
             try {
                 dm.createVirtualDisplay(
                     "jackpro-desktop",

@@ -1,86 +1,84 @@
-# Rust JackPro 🗡️
+# JackPro Desktop
 
-Game petualangan 2D **full Rust** (tanpa aset eksternal — semua grafis digambar secara prosedural dengan [macroquad](https://macroquad.rs)), dengan update **fixed timestep 60 FPS**.
+Aplikasi Android yang membuat **desktop environment di HP** dengan memanfaatkan
+**virtual display** — teknik yang sama dengan proyek Dextop: virtual display asli
+dari `DisplayManager`, shell desktop (wallpaper, jam, taskbar, launcher) lewat
+`Presentation`, aplikasi diluncurkan ke display tersebut, dan input disuntikkan
+via **Shizuku**.
 
-![Build](https://github.com/kerenpandi71-collab/Rust-jackpro/actions/workflows/build.yml/badge.svg)
+![Platform](https://img.shields.io/badge/platform-Android%208.0%2B-blue) ![Kotlin](https://img.shields.io/badge/kotlin-1.9-orange)
 
-## Cara Main
+## Cara kerja (arsitektur)
 
-Kamu adalah kesatria biru di sebuah pulau misterius. **Kumpulkan 12 permata** cyan sambil mengalahkan slime hijau (dan slime merah bermahkota yang lebih kuat). Setiap 9 detik gelombang musuh baru muncul — makin lama makin banyak!
-
-- Setiap permata yang diambil: **+50 skor** dan memulihkan 1 HP
-- Setiap musuh dikalahkan: **+10 skor**
-- HP habis = game over, semua permata terkumpul = menang
-
-## Kontrol
-
-### Desktop
-
-| Tombol | Aksi |
+| Komponen | Teknik |
 |---|---|
-| `WASD` / Panah | Bergerak |
-| `SPASI` / `J` | Serang (ayunan pedang) |
-| `SHIFT` / `E` | Dash (cepat + kebal sesaat) |
-| `R` | Restart |
-| `ESC` | Kembali ke menu |
-
-### Android (layar sentuh)
-
-| Sentuhan | Aksi |
-|---|---|
-| Sentuh & seret sisi **kiri** layar | Virtual joystick untuk bergerak |
-| Ketuk sisi **kanan** layar | Serang |
-| Ketuk layar | Mulai / main lagi |
+| Virtual display | `DisplayManager.createVirtualDisplay()` — layarnya di-render ke `SurfaceView` di layar HP |
+| Shell desktop | `Presentation` yang ditampilkan ke display virtual: wallpaper gradient, jam, taskbar, grid launcher |
+| Buka aplikasi | `ActivityOptions.setLaunchDisplayId()` (API publik) + fallback Shizuku `am start --display N` |
+| Freeform/desktop mode | Shizuku: `settings put global force_desktop_mode_on_external_displays 1` + `enable_freeform_support 1` |
+| Input (sentuh) | Injeksi langsung via refleksi `IInputManager.injectInputEvent` (binder Shizuku) + `MotionEvent.setDisplayId`; fallback shell `input -d N tap/swipe` |
+| Mode layar luar | Shell + aplikasi pindah ke display HDMI/DisplayPort/Wireless yang terdeteksi (ala DeX) |
+| Keep-alive | Foreground service (specialUse) |
 
 ## Fitur
 
-- ✅ Full Rust (macroquad), nol aset eksternal — binary hasil build hanya ~1.1 MB
-- ✅ **Fixed timestep 60 FPS** — logika game selalu deterministik di setiap frame
-- ✅ Peta dunia ter-prosedural (rumput, pohon, batu, air yang beranimasi) dengan seed acak tiap main
-- ✅ AI musuh: mengejar pemain, wander saat jauh, knockback saat dipukul
-- ✅ Sistem combat: ayunan pedang dengan arc, dash, invulnerability frames
-- ✅ Partikel, screen shake, HUD (hati HP, skor, cooldown dash, minimap real-time), counter FPS
+- [x] Virtual display dengan preset resolusi/densitas (720p/900p/1080p/1440p/ikut layar HP)
+- [x] Shell desktop: wallpaper gradient, jam & tanggal besar, taskbar, grid launcher 5 kolom
+- [x] Taskbar: tombol launcher, back/home/recents (via injeksi), daftar app berjalan, jam
+- [x] Launcher aplikasi terpasang ke display desktop (jendela bebas bila freeform aktif)
+- [x] Input sentuh diteruskan ke display desktop (direct injection atau shell fallback)
+- [x] Mode layar luar (HDMI/DisplayPort/Wireless display)
+- [x] Workspace: simpan & muat set aplikasi yang sedang berjalan (JSON)
+- [x] Quick Settings tile "JackPro Desktop" untuk mulai/stop
+- [x] Layar diagnostik: daftar display + flag, status Shizuku, status injector, log freeform
+- [x] CI GitHub Actions: build APK debug otomatis di setiap push/PR
 
-## Menjalankan
+## Persyaratan
 
-Butuh [Rust](https://rustup.rs) terinstall:
+1. **Android 8.0+ (API 26)**
+2. **Shizuku** (WAJIB untuk input & freeform):
+   - Install [Shizuku](https://shizuku.rikka.app/)
+   - Start via opsi developer "Wireless debugging" (Android 11+) atau ADB/root
+   - Buka JackPro Desktop → "Minta izin Shizuku"
+3. Untuk mode layar luar: hubungkan HDMI/DisplayPort (USB-C hub) atau wireless display dulu
+
+## Cara pakai
+
+1. Install APK, buka Shizuku, start Shizuku, beri izin ke JackPro Desktop
+2. Pilih resolusi (mis. 1600x900 - 160dpi), mode Layar HP
+3. Tekan **MULAI SESI** → desktop muncul di pratinjau
+4. Ketuk pratinjau = menyentuh desktop; tombol taskbar: ⊞ (launcher), ←, ⌂, □
+5. Buka aplikasi dari grid → aplikasi tampil di display desktop
+6. **Workspace** → simpan set app yang berjalan; muat kembali kapan saja
+
+Catatan kompatibilitas (sama seperti Dextop): hasil terbaik di Samsung (DeX),
+Pixel bagus, sebagian OEM membatasi freeform. Tanpa Shizuku, desktop tetap tampil
+dan tombol launcher berfungsi, tapi sentuhan tidak diteruskan ke aplikasi.
+
+## Struktur kode
+
+```
+app/src/main/kotlin/com/kerenpandi71/jackprodesktop/
+├── MainActivity.kt            # UI kontrol, izin Shizuku, pratinjau + input overlay
+├── DesktopSessionService.kt   # Foreground service keep-alive
+├── DesktopTileService.kt      # Quick Settings tile
+├── core/
+│   ├── SessionState.kt        # Virtual display + shell + injector (singleton)
+│   ├── AppLauncher.kt         # Daftar & launch app ke display + freeform settings
+│   ├── InputInjector.kt       # Refleksi IInputManager + fallback shell `input`
+│   ├── ShizukuShell.kt        # Eksekusi shell via Shizuku
+│   └── WorkspaceStore.kt      # Simpan/muat workspace JSON
+└── shell/
+    ├── DesktopShell.kt        # Presentation: taskbar, launcher grid, jam
+    └── WallpaperView.kt       # Wallpaper gradient
+```
+
+## Build
 
 ```bash
-cargo run --release
+./gradlew :app:assembleDebug
 ```
 
-## Android 🤖
+Output: `app/build/outputs/apk/debug/app-debug.apk`
 
-Game ini bisa di-build ke **APK Android (arm64)**:
-
-**Cara cepat** — unduh dari CI: buka tab **[Actions → Build](https://github.com/kerenpandi71-collab/Rust-jackpro/actions/workflows/build.yml)** → pilih run terbaru → unduh artifact **`rust-jackpro-android`** → install `rust-jackpro.apk` di HP Android (perlu mengizinkan "install dari sumber tidak dikenal").
-
-**Build lokal** (butuh [Android SDK + NDK](https://developer.android.com/studio)):
-
-```bash
-cargo install --locked cargo-apk
-rustup target add aarch64-linux-android
-cargo apk build --release --target aarch64-linux-android
-# hasil: target/aarch64-linux-android/release/apk/rust-jackpro.apk
-cargo apk run    # install + jalankan di HP yang terhubung via adb
-```
-
-> Catatan: APK hasil CI ditandatangani dengan **keystore dev self-signed** (di-generate otomatis setiap run CI) — cukup untuk sideload dan testing, bukan untuk upload ke Google Play. Untuk rilis resmi, buat keystore production sendiri.
-
-## Build GitHub Actions
-
-Repo ini punya workflow CI (`.github/workflows/build.yml`) yang otomatis melakukan `cargo check` + `cargo build --release` di **Linux, Windows, macOS**, plus **APK Android (arm64)** pada setiap push/PR, lalu mengunggah semuanya sebagai artifact. Binary bisa diunduh dari tab **Actions → Build → Artifacts**.
-
-## Struktur Kode
-
-```
-src/
-├── main.rs    # Entry desktop yang memanggil lib.rs
-├── game.rs    # Logika inti: skor, gelombang musuh, permata, partikel, kamera, joystick sentuh
-├── player.rs  # Kesatria: gerak, dash, serangan pedang, rendering prosedural
-├── enemy.rs   # Slime (normal & elite): AI kejar/wander, knockback, HP
-├── input.rs   # Input keyboard + touch (virtual joystick)
-├── lib.rs     # Entry Android (cdylib) + game loop
-├── world.rs   # Peta tile 48x32 ter-prosedural + collision detection
-└── hud.rs     # HUD: hati, skor, minimap, joystick overlay, layar menang/kalah
-```
+CI membangun APK otomatis (artifact `jackpro-desktop-apk`) di setiap push/PR.

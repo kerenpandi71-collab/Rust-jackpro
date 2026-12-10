@@ -41,13 +41,15 @@ object ShizukuShell {
         null
     }
 
-    fun execOutput(command: String): String? = try {
-        val process = newProcess(command) ?: return null
-        val out = process.inputStream.bufferedReader().use { it.readText() }
-        process.waitFor()
-        out
-    } catch (t: Throwable) {
-        Log.w("ShizukuShell", "execOutput gagal: ${t.message}")
-        null
+    fun execOutput(command: String): String? {
+        return try {
+            val process = newProcess(command) ?: return null
+            val out = process.inputStream.bufferedReader().use { it.readText() }
+            process.waitFor()
+            out
+        } catch (t: Throwable) {
+            Log.w("ShizukuShell", "execOutput gagal: ${t.message}")
+            null
+        }
     }
 }

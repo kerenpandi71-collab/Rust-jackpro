@@ -27,6 +27,7 @@ import android.widget.Toast
 import com.kerenpandi71.jackprodesktop.core.AppLauncher
 import com.kerenpandi71.jackprodesktop.core.SessionMode
 import com.kerenpandi71.jackprodesktop.core.SessionState
+import com.kerenpandi71.jackprodesktop.core.Workspace
 import com.kerenpandi71.jackprodesktop.core.ShizukuShell
 import com.kerenpandi71.jackprodesktop.core.WorkspaceStore
 import rikka.shizuku.Shizuku

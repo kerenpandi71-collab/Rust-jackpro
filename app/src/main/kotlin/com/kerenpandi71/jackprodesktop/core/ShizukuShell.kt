@@ -20,16 +20,29 @@ object ShizukuShell {
 
     fun available(): Boolean = granted()
 
+    private fun newProcess(command: String): Process? = try {
+        val m = Shizuku::class.java.getDeclaredMethod(
+            "newProcess",
+            Array<String>::class.java,
+            Array<String>::class.java,
+            String::class.java
+        )
+        m.isAccessible = true
+        m.invoke(null, arrayOf("sh", "-c", command), null, null) as Process
+    } catch (t: Throwable) {
+        Log.w("ShizukuShell", "newProcess gagal: ${t.message}")
+        null
+    }
+
     fun exec(command: String): Int? = try {
-        val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
-        process.waitFor()
+        newProcess(command)?.waitFor()
     } catch (t: Throwable) {
         Log.w("ShizukuShell", "exec gagal: ${t.message}")
         null
     }
 
     fun execOutput(command: String): String? = try {
-        val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+        val process = newProcess(command) ?: return null
         val out = process.inputStream.bufferedReader().use { it.readText() }
         process.waitFor()
         out

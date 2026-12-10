@@ -217,7 +217,7 @@ class DesktopShell(
             LinearLayout.LayoutParams(0, dp(44), 1f)
         )
 
-        val taskbarClock = taskButton(clockFormat.format(Date()))
+        val taskbarClock = taskButton(clockFormat.format(Date())) { }
         clockViews.add(taskbarClock)
         bar.addView(taskbarClock, LinearLayout.LayoutParams(dp(64), dp(44)))
         return bar

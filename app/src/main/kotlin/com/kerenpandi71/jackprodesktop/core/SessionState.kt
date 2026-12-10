@@ -3,7 +3,6 @@ package com.kerenpandi71.jackprodesktop.core
 import android.app.Presentation
 import android.content.Context
 import android.hardware.display.DisplayManager
-import android.os.Build
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Display
@@ -47,13 +46,12 @@ object SessionState {
         this.height = height
         this.density = density
         val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
-        val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP
         val vd = try {
             dm.createVirtualDisplay(
                 "jackpro-desktop",
                 width, height, density,
                 surface,
-                if (Build.VERSION.SDK_INT >= 30) flags else 0
+                0
             )
         } catch (t: Throwable) {
             Log.w("SessionState", "createVirtualDisplay gagal: ${t.message}")

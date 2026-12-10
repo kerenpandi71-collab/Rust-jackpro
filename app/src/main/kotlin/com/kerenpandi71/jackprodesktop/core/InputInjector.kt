@@ -5,7 +5,7 @@ import android.util.Log
 import android.view.InputEvent
 import android.view.KeyEvent
 import android.view.MotionEvent
-import dev.rikka.shizuku.SystemServiceHelper
+import rikka.shizuku.SystemServiceHelper
 import rikka.shizuku.ShizukuBinderWrapper
 import java.lang.reflect.Method
 
@@ -98,9 +98,9 @@ class InputInjector(private val displayId: Int) {
             down.recycle(); up.recycle()
             if (ok) return true
         }
-        return ShizukuShell.exec("input -d $displayId tap ${x.toInt()} ${y.toInt()}")
-            ?: ShizukuShell.exec("input tap ${x.toInt()} ${y.toInt()}")
-            != null
+        val rc = ShizukuShell.exec("input -d $displayId tap ${x.toInt()} ${y.toInt()}")
+        if (rc != null) return true
+        return ShizukuShell.exec("input tap ${x.toInt()} ${y.toInt()}") != null
     }
 
     fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Int): Boolean {
@@ -113,9 +113,11 @@ class InputInjector(private val displayId: Int) {
             ok
         } else false
         if (okDirect) return true
-        return ShizukuShell.exec(
+        val rc = ShizukuShell.exec(
             "input -d $displayId swipe ${x1.toInt()} ${y1.toInt()} ${x2.toInt()} ${y2.toInt()} $durationMs"
-        ) ?: ShizukuShell.exec(
+        )
+        if (rc != null) return true
+        return ShizukuShell.exec(
             "input swipe ${x1.toInt()} ${y1.toInt()} ${x2.toInt()} ${y2.toInt()} $durationMs"
         ) != null
     }

@@ -5,30 +5,23 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.util.DisplayMetrics
-import android.view.Gravity
-import android.view.MotionEvent
-import android.view.SurfaceHolder
-import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
-import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import com.kerenpandi71.jackprodesktop.core.AppLauncher
-import com.kerenpandi71.jackprodesktop.core.SessionMode
 import com.kerenpandi71.jackprodesktop.core.SessionState
 import com.kerenpandi71.jackprodesktop.core.Workspace
 import com.kerenpandi71.jackprodesktop.core.ShizukuShell
@@ -55,23 +48,13 @@ class MainActivity : android.app.Activity() {
 
     private lateinit var statusText: TextView
     private lateinit var shizukuText: TextView
-    private lateinit var modeButton: Button
     private lateinit var startButton: Button
     private lateinit var freeformButton: Button
     private lateinit var workspaceButton: Button
     private lateinit var diagButton: Button
     private lateinit var presetSpinner: Spinner
-    private lateinit var panel: ScrollView
-    private lateinit var fullscreenHost: FrameLayout
-    private lateinit var previewSlot: FrameLayout
-    private lateinit var previewHost: FrameLayout
-    private lateinit var surfaceView: SurfaceView
-    private lateinit var touchOverlay: View
     private var pendingStart = false
-    private var surfaceReady = false
-    private var fullscreen = false
 
-    private val touchTracker = TouchTracker()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -112,57 +95,16 @@ class MainActivity : android.app.Activity() {
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun buildUi() {
-        val root = FrameLayout(this)
-        panel = ScrollView(this)
+        val root = ScrollView(this)
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(28), dp(20), dp(28))
         }
-        panel.addView(
+        root.addView(
             col,
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
-        root.addView(
-            panel,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
-        fullscreenHost = FrameLayout(this).apply {
-            visibility = View.GONE
-            setBackgroundColor(Color.BLACK)
-        }
-        root.addView(
-            fullscreenHost,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
-        val exitFs = TextView(this).apply {
-            text = "✕ Keluar"
-            textSize = 14f
-            setTextColor(Color.WHITE)
-            setPadding(dp(14), dp(8), dp(14), dp(8))
-            background = GradientDrawable().apply {
-                setColor(Color.argb(140, 0, 0, 0))
-                cornerRadius = dp(14).toFloat()
-            }
-        }
-        fullscreenHost.addView(
-            exitFs,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                gravity = Gravity.TOP or Gravity.END
-                topMargin = dp(14)
-                marginEnd = dp(14)
-            }
-        )
-        exitFs.setOnClickListener { setFullscreen(false) }
 
         val title = TextView(this).apply {
             text = "JackPro Desktop"
@@ -205,24 +147,6 @@ class MainActivity : android.app.Activity() {
         }
         col.addView(presetSpinner)
 
-        spacer(14)
-        modeButton = Button(this).apply { text = modeLabel() }
-        col.addView(modeButton)
-        modeButton.setOnClickListener {
-            SessionState.mode = when (SessionState.mode) {
-                SessionMode.PHONE -> SessionMode.EXTERNAL
-                SessionMode.EXTERNAL -> SessionMode.OVERLAY
-                SessionMode.OVERLAY -> SessionMode.PHONE
-            }
-            modeButton.text = modeLabel()
-            previewHost.visibility =
-                if (SessionState.mode == SessionMode.PHONE || SessionState.mode == SessionMode.OVERLAY) {
-                    View.VISIBLE
-                } else {
-                    View.GONE
-                }
-        }
-
         startButton = Button(this).apply {
             text = "MULAI SESI"
             setBackgroundColor(Color.rgb(30, 130, 80))
@@ -260,167 +184,16 @@ class MainActivity : android.app.Activity() {
         col.addView(shizukuButton)
         shizukuButton.setOnClickListener { requestShizuku(SHIZUKU_REQ) }
 
-        spacer(16)
-        col.addView(
-            TextView(this).apply {
-                text = "Pratinjau & input (mode HP)"
-                textSize = 13f
-                setTextColor(Color.argb(160, 255, 255, 255))
-            }
-        )
-        previewHost = FrameLayout(this).apply {
-            setBackgroundColor(Color.rgb(10, 10, 18))
-            minimumHeight = dp(240)
-        }
-        val previewHeight = ((resources.displayMetrics.widthPixels - dp(40)) * 9 / 16)
-            .coerceAtLeast(dp(200))
-        previewSlot = FrameLayout(this)
-        col.addView(
-            previewSlot,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, previewHeight
-            )
-        )
-        previewSlot.addView(
-            previewHost,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
-        val fsButton = Button(this).apply { text = "🖥 LAYAR PENUH" }
-        col.addView(fsButton)
-        fsButton.setOnClickListener {
-            if (SessionState.active) setFullscreen(true)
-            else Toast.makeText(this, "Jalankan sesi dulu (MULAI SESI)", Toast.LENGTH_SHORT).show()
-        }
-
         val accButton = Button(this).apply { text = "🖥 OVERLAY PENUH (Aksesibilitas)" }
         col.addView(accButton)
         accButton.setOnClickListener { toggleAccessibilityOverlay() }
-        surfaceView = SurfaceView(this)
-        previewHost.addView(
-            surfaceView,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
-        touchOverlay = View(this).apply {
-            setBackgroundColor(Color.TRANSPARENT)
-            setOnTouchListener { _, ev ->
-                handleTouch(ev)
-                true
-            }
-        }
-        previewHost.addView(
-            touchOverlay,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
-
-        surfaceView.holder.addCallback(object : SurfaceHolder.Callback {
-            override fun surfaceCreated(holder: SurfaceHolder) {
-                surfaceReady = true
-                maybeStart()
-            }
-
-            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                surfaceReady = true
-                SessionState.onSurfaceChanged(holder.surface)
-                maybeStart()
-            }
-
-            override fun surfaceDestroyed(holder: SurfaceHolder) {
-                surfaceReady = false
-            }
-        })
 
         setContentView(root)
     }
 
-    private fun modeLabel(): String = when (SessionState.mode) {
-        SessionMode.PHONE -> "Mode: Layar HP (virtual display)"
-        SessionMode.EXTERNAL -> "Mode: Layar Luar (HDMI/DP)"
-        SessionMode.OVERLAY -> "Mode: Dextop (overlay display + mirror)"
-    }
-
-    private fun handleTouch(ev: MotionEvent): Boolean {
-        val injector = SessionState.injector ?: return false
-        if (!SessionState.active) return false
-        val sv = surfaceView
-        val loc = IntArray(2)
-        sv.getLocationOnScreen(loc)
-        val svw = sv.width.toFloat().coerceAtLeast(1f)
-        val svh = sv.height.toFloat().coerceAtLeast(1f)
-        val dx = (ev.x - loc[0]) / svw * SessionState.width
-        val dy = (ev.y - loc[1]) / svh * SessionState.height
-        val inside = dx >= 0 && dy >= 0 && dx < SessionState.width && dy < SessionState.height
-        if (!inside) return false
-        val direct = injector.directAvailable()
-        when (ev.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                touchTracker.begin(dx, dy)
-                if (direct) forwardTouch(ev, dx, dy)
-            }
-            MotionEvent.ACTION_MOVE -> {
-                touchTracker.move(dx, dy)
-                if (direct) forwardTouch(ev, dx, dy)
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                val gesture = touchTracker.end(dx, dy)
-                if (direct) {
-                    forwardTouch(ev, dx, dy)
-                } else {
-                    if (gesture.tapped) injector.tap(gesture.x0, gesture.y0)
-                    else injector.swipe(gesture.x0, gesture.y0, gesture.x1, gesture.y1, 250)
-                }
-            }
-        }
-        return true
-    }
-
-    private fun forwardTouch(ev: MotionEvent, dx: Float, dy: Float) {
-        val injector = SessionState.injector ?: return
-        val mapped = MotionEvent.obtainNoHistory(ev)
-        mapped.offsetLocation(dx - ev.x, dy - ev.y)
-        if (!injector.injectMotion(mapped)) {
-            mapped.recycle()
-            return
-        }
-        mapped.recycle()
-    }
-
-    class TouchTracker {
-        var x0 = 0f; var y0 = 0f
-        var x1 = 0f; var y1 = 0f
-        private var maxDist = 0f
-        private var started = false
-
-        fun begin(x: Float, y: Float) {
-            x0 = x; y0 = y; x1 = x; y1 = y
-            maxDist = 0f
-            started = true
-        }
-
-        fun move(x: Float, y: Float) {
-            if (!started) return
-            x1 = x; y1 = y
-            val d = kotlin.math.hypot((x - x0).toDouble(), (y - y0).toDouble()).toFloat()
-            if (d > maxDist) maxDist = d
-        }
-
-        fun end(x: Float, y: Float): TrackerResult {
-            move(x, y)
-            started = false
-            return TrackerResult(tapped = maxDist < 14f, x0, y0, x1, y1)
-        }
-    }
-
-    data class TrackerResult(val tapped: Boolean, val x0: Float, val y0: Float, val x1: Float, val y1: Float)
 
     private fun maybeStart() {
         if (!pendingStart || SessionState.active) return
-        if (SessionState.mode == SessionMode.PHONE && !surfaceReady) return
         pendingStart = false
         startSession()
     }
@@ -432,36 +205,13 @@ class MainActivity : android.app.Activity() {
         val w = if (preset.w > 0) preset.w else metrics.widthPixels
         val h = if (preset.h > 0) preset.h else metrics.heightPixels
         val d = if (preset.dpi > 0) preset.dpi else metrics.densityDpi
-        val err = when (SessionState.mode) {
-            SessionMode.PHONE -> {
-                val holder = surfaceView.holder
-                val surface = holder.surface
-                if (surface == null || !surface.isValid) {
-                    pendingStart = true
-                    "Surface belum siap, coba lagi"
-                } else {
-                    SessionState.startPhone(this, surface, w, h, d)
-                }
-            }
-            SessionMode.OVERLAY -> {
-                val holder = surfaceView.holder
-                val surface = holder.surface
-                if (surface == null || !surface.isValid) {
-                    pendingStart = true
-                    "Surface belum siap, coba lagi"
-                } else {
-                    SessionState.startOverlay(this, surface, w, h, d)
-                }
-            }
-            SessionMode.EXTERNAL -> SessionState.startExternal(this)
-        }
+        val err = SessionState.startSession(this, w, h, d)
         if (err != null) {
             Toast.makeText(this, err, Toast.LENGTH_LONG).show()
         } else {
             val logs = SessionState.applyFreeform()
             val svc = Intent(this, DesktopSessionService::class.java)
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(svc) else startService(svc)
-            SessionState.shell?.refreshTaskbarApps(SessionState.launchedApps)
             Toast.makeText(
                 this,
                 "Sesi aktif: display ${SessionState.displayId}\n" +
@@ -497,7 +247,6 @@ class MainActivity : android.app.Activity() {
             )
         }
         startButton.text = if (SessionState.active) "HENTIKAN SESI" else "MULAI SESI"
-        if (!SessionState.active && fullscreen) setFullscreen(false)
     }
 
     private fun toggleAccessibilityOverlay() {
@@ -515,64 +264,7 @@ class MainActivity : android.app.Activity() {
             svc.hideOverlay()
             return
         }
-        if (fullscreen) setFullscreen(false)
-        DesktopOverlayService.restoreSurface = {
-            runOnUiThread {
-                SessionState.onSurfaceChanged(surfaceView.holder.surface)
-            }
-        }
         svc.showOverlay()
-    }
-
-    private fun setFullscreen(on: Boolean) {
-        if (fullscreen == on) return
-        fullscreen = on
-        if (on) {
-            previewSlot.removeView(previewHost)
-            fullscreenHost.addView(
-                previewHost,
-                FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-            )
-            panel.visibility = View.GONE
-            fullscreenHost.visibility = View.VISIBLE
-            enterImmersive()
-        } else {
-            fullscreenHost.removeView(previewHost)
-            previewSlot.addView(
-                previewHost,
-                FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-            )
-            fullscreenHost.visibility = View.GONE
-            panel.visibility = View.VISIBLE
-            exitImmersive()
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun enterImmersive() {
-        window.decorView.systemUiVisibility =
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-                View.SYSTEM_UI_FLAG_FULLSCREEN or
-                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-        keepScreenOn()
-    }
-
-    @Suppress("DEPRECATION")
-    private fun exitImmersive() {
-        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-    }
-
-    override fun onBackPressed() {
-        if (fullscreen) setFullscreen(false) else super.onBackPressed()
     }
 
     private fun showDiagnostics() {
@@ -587,7 +279,7 @@ class MainActivity : android.app.Activity() {
                 .append(" flags=0x${Integer.toHexString(d.flags)}\n")
         }
         sb.append("\n=== SESI ===\n")
-        sb.append("mode=${SessionState.mode} displayId=${SessionState.displayId}\n")
+        sb.append("displayId=${SessionState.displayId} mirror=${SessionState.mirror != null}\n")
         sb.append("injector direct=${SessionState.injector?.directAvailable()}\n")
         sb.append("\n=== SHIZUKU ===\n")
         sb.append("binder=${ShizukuShell.binderAlive()} granted=${ShizukuShell.granted()}\n")
@@ -659,7 +351,6 @@ class MainActivity : android.app.Activity() {
                 }
             }
         }
-        SessionState.shell?.refreshTaskbarApps(SessionState.launchedApps)
         Toast.makeText(this, "Workspace '${ws.name}': $launched app diluncurkan", Toast.LENGTH_SHORT).show()
     }
 

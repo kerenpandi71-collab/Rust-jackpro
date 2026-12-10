@@ -17,7 +17,6 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.TextView
-import com.kerenpandi71.jackprodesktop.MainActivity
 import com.kerenpandi71.jackprodesktop.core.SessionState
 
 class DesktopOverlayService : AccessibilityService(), SurfaceHolder.Callback {
@@ -27,13 +26,12 @@ class DesktopOverlayService : AccessibilityService(), SurfaceHolder.Callback {
             private set
         var shown: Boolean = false
             private set
-        var restoreSurface: (() -> Unit)? = null
     }
 
     private var root: FrameLayout? = null
     private var surfaceView: SurfaceView? = null
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val tracker = MainActivity.TouchTracker()
+    private val tracker = TouchTracker()
     private val wm: WindowManager
         get() = getSystemService(WINDOW_SERVICE) as WindowManager
 
@@ -115,6 +113,7 @@ class DesktopOverlayService : AccessibilityService(), SurfaceHolder.Callback {
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                 WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -145,7 +144,7 @@ class DesktopOverlayService : AccessibilityService(), SurfaceHolder.Callback {
     override fun surfaceCreated(holder: SurfaceHolder) {}
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        SessionState.onSurfaceChanged(holder.surface)
+        SessionState.onSurfaceChanged(holder.surface, width, height)
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {}
@@ -197,4 +196,32 @@ class DesktopOverlayService : AccessibilityService(), SurfaceHolder.Callback {
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    class TouchTracker {
+        var x0 = 0f; var y0 = 0f
+        var x1 = 0f; var y1 = 0f
+        private var maxDist = 0f
+        private var started = false
+
+        fun begin(x: Float, y: Float) {
+            x0 = x; y0 = y; x1 = x; y1 = y
+            maxDist = 0f
+            started = true
+        }
+
+        fun move(x: Float, y: Float) {
+            if (!started) return
+            x1 = x; y1 = y
+            val d = kotlin.math.hypot((x - x0).toDouble(), (y - y0).toDouble()).toFloat()
+            if (d > maxDist) maxDist = d
+        }
+
+        fun end(x: Float, y: Float): TrackerResult {
+            move(x, y)
+            started = false
+            return TrackerResult(tapped = maxDist < 14f, x0, y0, x1, y1)
+        }
+    }
+
+    data class TrackerResult(val tapped: Boolean, val x0: Float, val y0: Float, val x1: Float, val y1: Float)
 }

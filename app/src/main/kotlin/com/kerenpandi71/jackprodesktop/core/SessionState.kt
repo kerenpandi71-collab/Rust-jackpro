@@ -1,36 +1,26 @@
 package com.kerenpandi71.jackprodesktop.core
 
 import android.app.ActivityOptions
-import android.app.Presentation
 import android.content.Context
 import android.content.Intent
 import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
-import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Display
 import android.view.Surface
 import android.widget.Toast
 import com.kerenpandi71.jackprodesktop.shell.DesktopHomeActivity
-import com.kerenpandi71.jackprodesktop.shell.DesktopShell
-
-enum class SessionMode { PHONE, EXTERNAL, OVERLAY }
+import com.kerenpandi71.jackprodesktop.shell.DesktopOverlayService
 
 object SessionState {
 
-    var mode: SessionMode = SessionMode.PHONE
     var displayId: Int = -1
         private set
-    var width: Int = 1600
-    var height: Int = 900
-    var density: Int = 160
-    var followPhoneScreen: Boolean = false
+    var width: Int = 1280
+    var height: Int = 720
+    var density: Int = 120
 
-    var virtualDisplay: android.hardware.display.VirtualDisplay? = null
-        private set
-    var shell: DesktopShell? = null
-        private set
     var injector: InputInjector? = null
         private set
     var mirror: MirrorBackend.Handle? = null
@@ -39,171 +29,66 @@ object SessionState {
 
     val launchedApps = mutableListOf<AppLauncher.Launchable>()
 
-    val active: Boolean get() = displayId >= 0 && shell != null
+    val active: Boolean get() = displayId >= 0
 
-    fun startPhone(
+    private var appContext: Context? = null
+
+    fun startSession(
         context: Context,
-        surface: Surface,
-        width: Int,
-        height: Int,
-        density: Int
-    ): String? {
-        stop(context)
-        mode = SessionMode.PHONE
-        this.width = width
-        this.height = height
-        this.density = density
-        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
-        val vd = try {
-            try {
-                dm.createVirtualDisplay(
-                    "jackpro-desktop",
-                    width, height, density,
-                    surface,
-                    1
-                )
-            } catch (t: Throwable) {
-                Log.i("SessionState", "Public display ditolak (${t.message}), pakai private")
-                dm.createVirtualDisplay(
-                    "jackpro-desktop",
-                    width, height, density,
-                    surface,
-                    0
-                )
-            }
-        } catch (t: Throwable) {
-            Log.w("SessionState", "createVirtualDisplay gagal: ${t.message}")
-            null
-        } ?: return "Gagal membuat virtual display"
-        virtualDisplay = vd
-        displayId = vd.display.displayId
-        val err = showShell(context, vd.display)
-        if (err != null) {
-            stop(context)
-            return err
-        }
-        injector = InputInjector(displayId).also { it.setup() }
-        return null
-    }
-
-    fun startExternal(context: Context): String? {
-        stop(context)
-        mode = SessionMode.EXTERNAL
-        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
-        val external = dm.displays.firstOrNull { it.displayId != Display.DEFAULT_DISPLAY }
-            ?: return "Tidak ada layar luar terhubung (HDMI/DisplayPort/Wireless)"
-        displayId = external.displayId
-        val metrics = DisplayMetrics()
-        @Suppress("DEPRECATION")
-        external.getRealMetrics(metrics)
-        width = metrics.widthPixels
-        height = metrics.heightPixels
-        density = metrics.densityDpi
-        val err = showShell(context, external)
-        if (err != null) {
-            stop(context)
-            return err
-        }
-        injector = InputInjector(displayId).also { it.setup() }
-        return null
-    }
-
-    private fun showShell(context: Context, display: Display): String? {
-        val newShell = try {
-            DesktopShell(context, display, object : DesktopShell.Callbacks {
-                override fun onAppLaunched(app: AppLauncher.Launchable) {
-                    if (launchedApps.none { it.key == app.key }) {
-                        launchedApps.add(0, app)
-                        if (launchedApps.size > 8) launchedApps.removeAt(launchedApps.size - 1)
-                    }
-                    this@SessionState.shell?.refreshTaskbarApps(launchedApps)
-                }
-
-                override fun onInjectorRequest(): InputInjector? = injector
-            })
-        } catch (t: Throwable) {
-            Log.w("SessionState", "Shell gagal dibuat: ${t.message}")
-            return "Shell desktop gagal: ${t.message}"
-        }
-        try {
-            newShell.show()
-        } catch (t: Throwable) {
-            Log.w("SessionState", "Shell.show gagal: ${t.message}")
-            return "Shell gagal tampil: ${t.message}"
-        }
-        shell = newShell
-        return null
-    }
-
-    fun onSurfaceChanged(surface: Surface?) {
-        if (surface == null || !surface.isValid) return
-        when (mode) {
-            SessionMode.PHONE -> virtualDisplay?.setSurface(surface)
-            SessionMode.OVERLAY -> mirror?.setSurface(surface)
-            else -> {}
-        }
-    }
-
-    fun startOverlay(
-        context: Context,
-        surface: Surface,
         width: Int,
         height: Int,
         density: Int
     ): String? {
         if (!(ShizukuShell.binderAlive() && ShizukuShell.granted())) {
-            return "Mode Dextop butuh Shizuku aktif + izin"
+            return "Butuh Shizuku aktif + izin"
         }
         stop(context)
-        mode = SessionMode.OVERLAY
         this.width = width
         this.height = height
         this.density = density
-        val appContext = context.applicationContext
+        appContext = context.applicationContext
+        val appCtx = context.applicationContext
         val main = Handler(Looper.getMainLooper())
         Thread {
-            val before = appContext.getSystemService(Context.DISPLAY_SERVICE)
+            val before = appCtx.getSystemService(Context.DISPLAY_SERVICE)
                 .let { it as DisplayManager }.displays.map { it.displayId }.toSet()
-            var err = OverlayDisplay.request(appContext, width, height, density)
+            var err = OverlayDisplay.request(appCtx, width, height, density)
             var found: Display? = null
             if (err == null) {
-                found = pollOverlayDisplay(appContext, before, 48)
+                found = pollOverlayDisplay(appCtx, before, 48)
                 if (found == null) {
-                    err = OverlayDisplay.request(appContext, width, height, density, false)
-                    if (err == null) found = pollOverlayDisplay(appContext, before, 32)
+                    err = OverlayDisplay.request(appCtx, width, height, density, false)
+                    if (err == null) found = pollOverlayDisplay(appCtx, before, 32)
                 }
             }
             if (err != null) {
-                OverlayDisplay.clear(appContext)
-                main.post { toast(appContext, err) }
+                OverlayDisplay.clear(appCtx)
+                main.post { toast(appCtx, err) }
                 return@Thread
             }
             val display = found
             if (display == null) {
-                OverlayDisplay.clear(appContext)
+                OverlayDisplay.clear(appCtx)
                 main.post {
-                    toast(appContext, "Overlay display tidak muncul (perangkat mungkin tidak mendukung)")
+                    toast(appCtx, "Overlay display tidak muncul (perangkat mungkin tidak mendukung)")
                 }
                 return@Thread
             }
             displayId = display.displayId
             val launchedDisplayId = display.displayId
-            val homeErr = launchHomeActivity(appContext, launchedDisplayId)
+            val homeErr = launchHomeActivity(appCtx, launchedDisplayId)
             injector = InputInjector(launchedDisplayId).also { it.setup() }
-            val mirror = MirrorBackend.attach(
-                launchedDisplayId, surface, width, height, density, appContext.packageName
-            )
             main.post {
-                this.mirror = mirror
-                val mirrorNote = if (mirror == null) {
-                    "Mirror ke preview tidak didukung (desktop tetap jalan)"
+                val overlay = DesktopOverlayService.instance
+                if (overlay != null) {
+                    overlay.showOverlay()
                 } else {
-                    "Mirror aktif"
+                    toast(appCtx, "Aktifkan 'JackPro Overlay' di Pengaturan Aksesibilitas untuk layar penuh")
                 }
                 toast(
-                    appContext,
+                    appContext ?: appCtx,
                     if (homeErr != null) homeErr
-                    else "Sesi Dextop aktif: display $launchedDisplayId\n$mirrorNote"
+                    else "Sesi aktif: display $launchedDisplayId"
                 )
             }
         }.start()
@@ -250,24 +135,37 @@ object SessionState {
         Toast.makeText(context, message, Toast.LENGTH_LONG).show()
     }
 
+    fun onSurfaceChanged(surface: Surface?, width: Int, height: Int) {
+        if (surface == null || !surface.isValid || displayId < 0) return
+        val ctx = appContext ?: return
+        val current = mirror
+        if (current == null) {
+            mirror = MirrorBackend.attach(
+                displayId, surface, width, height, density, ctx.packageName
+            )
+            if (mirror == null) {
+                Log.w("SessionState", "Mirror gagal dibuat untuk display $displayId")
+            }
+        } else {
+            current.setSurface(surface)
+        }
+    }
+
     fun onAppLaunched(context: Context, app: AppLauncher.Launchable) {
         if (launchedApps.none { it.key == app.key }) {
             launchedApps.add(0, app)
             if (launchedApps.size > 8) launchedApps.removeAt(launchedApps.size - 1)
         }
-        shell?.refreshTaskbarApps(launchedApps)
     }
 
     fun stop(context: Context) {
-        shell?.dismiss()
-        shell = null
+        DesktopOverlayService.instance?.hideOverlay()
         mirror?.release()
         mirror = null
-        if (mode == SessionMode.OVERLAY) OverlayDisplay.clear(context.applicationContext)
-        virtualDisplay?.release()
-        virtualDisplay = null
+        OverlayDisplay.clear(context.applicationContext)
         displayId = -1
         injector = null
+        appContext = null
         freeformLog = emptyList()
     }
 

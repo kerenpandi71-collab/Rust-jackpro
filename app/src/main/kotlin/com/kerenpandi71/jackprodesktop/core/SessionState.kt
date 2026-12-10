@@ -137,11 +137,6 @@ object SessionState {
 
     fun onSurfaceChanged(surface: Surface?) {
         if (surface == null || !surface.isValid) return
-        if (mode == SessionMode.PHONE) virtualDisplay?.setSurface(surface)
-    }
-
-    fun onSurfaceChanged(surface: Surface?) {
-        if (surface == null || !surface.isValid) return
         when (mode) {
             SessionMode.PHONE -> virtualDisplay?.setSurface(surface)
             SessionMode.OVERLAY -> mirror?.setSurface(surface)

@@ -60,7 +60,8 @@ object MirrorBackend {
         height: Int,
         dpi: Int,
         packageName: String
-    ): Handle? = try {
+    ): Handle? {
+        return try {
         val binder = ShizukuBinderWrapper(SystemServiceHelper.getSystemService("display"))
         val stub = Class.forName("android.hardware.display.IDisplayManager\$Stub")
         val service = stub.getMethod("asInterface", IBinder::class.java).invoke(null, binder)
@@ -120,9 +121,10 @@ object MirrorBackend {
         }
         Log.w(TAG, "mirror gagal: ${lastError?.message}")
         null
-    } catch (t: Throwable) {
-        Log.w(TAG, "mirror backend tidak tersedia: ${t.message}")
-        null
+        } catch (t: Throwable) {
+            Log.w(TAG, "mirror backend tidak tersedia: ${t.message}")
+            null
+        }
     }
 
     private fun buildConfig(

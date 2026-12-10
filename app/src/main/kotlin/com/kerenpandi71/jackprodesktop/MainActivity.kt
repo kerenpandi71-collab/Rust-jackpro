@@ -207,12 +207,18 @@ class MainActivity : android.app.Activity() {
         modeButton = Button(this).apply { text = modeLabel() }
         col.addView(modeButton)
         modeButton.setOnClickListener {
-            SessionState.mode =
-                if (SessionState.mode == SessionMode.PHONE) SessionMode.EXTERNAL
-                else SessionMode.PHONE
+            SessionState.mode = when (SessionState.mode) {
+                SessionMode.PHONE -> SessionMode.EXTERNAL
+                SessionMode.EXTERNAL -> SessionMode.OVERLAY
+                SessionMode.OVERLAY -> SessionMode.PHONE
+            }
             modeButton.text = modeLabel()
             previewHost.visibility =
-                if (SessionState.mode == SessionMode.PHONE) View.VISIBLE else View.GONE
+                if (SessionState.mode == SessionMode.PHONE || SessionState.mode == SessionMode.OVERLAY) {
+                    View.VISIBLE
+                } else {
+                    View.GONE
+                }
         }
 
         startButton = Button(this).apply {
@@ -324,8 +330,11 @@ class MainActivity : android.app.Activity() {
         setContentView(root)
     }
 
-    private fun modeLabel(): String =
-        if (SessionState.mode == SessionMode.PHONE) "Mode: Layar HP (virtual display)" else "Mode: Layar Luar (HDMI/DP)"
+    private fun modeLabel(): String = when (SessionState.mode) {
+        SessionMode.PHONE -> "Mode: Layar HP (virtual display)"
+        SessionMode.EXTERNAL -> "Mode: Layar Luar (HDMI/DP)"
+        SessionMode.OVERLAY -> "Mode: Dextop (overlay display + mirror)"
+    }
 
     private fun handleTouch(ev: MotionEvent): Boolean {
         val injector = SessionState.injector ?: return false
@@ -410,6 +419,11 @@ class MainActivity : android.app.Activity() {
 
     private fun startSession() {
         val preset = presets[presetSpinner.selectedItemPosition]
+        val metrics = DisplayMetrics()
+        windowManager.defaultDisplay.getRealMetrics(metrics)
+        val w = if (preset.w > 0) preset.w else metrics.widthPixels
+        val h = if (preset.h > 0) preset.h else metrics.heightPixels
+        val d = if (preset.dpi > 0) preset.dpi else metrics.densityDpi
         val err = when (SessionState.mode) {
             SessionMode.PHONE -> {
                 val holder = surfaceView.holder
@@ -418,12 +432,17 @@ class MainActivity : android.app.Activity() {
                     pendingStart = true
                     "Surface belum siap, coba lagi"
                 } else {
-                    val metrics = DisplayMetrics()
-                    windowManager.defaultDisplay.getRealMetrics(metrics)
-                    val w = if (preset.w > 0) preset.w else metrics.widthPixels
-                    val h = if (preset.h > 0) preset.h else metrics.heightPixels
-                    val d = if (preset.dpi > 0) preset.dpi else metrics.densityDpi
                     SessionState.startPhone(this, surface, w, h, d)
+                }
+            }
+            SessionMode.OVERLAY -> {
+                val holder = surfaceView.holder
+                val surface = holder.surface
+                if (surface == null || !surface.isValid) {
+                    pendingStart = true
+                    "Surface belum siap, coba lagi"
+                } else {
+                    SessionState.startOverlay(this, surface, w, h, d)
                 }
             }
             SessionMode.EXTERNAL -> SessionState.startExternal(this)
